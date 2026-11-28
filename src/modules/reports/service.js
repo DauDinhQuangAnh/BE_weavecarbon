@@ -1777,7 +1777,7 @@ class ReportsService {
                     SELECT
                         (SELECT COUNT(*)::int FROM products WHERE company_id = $1 AND status <> 'archived') AS products,
                         (SELECT COUNT(*)::int FROM carbon_calculations WHERE company_id = $1) AS activity,
-                        (SELECT COUNT(*)::int FROM carbon_calculations WHERE company_id = $1 AND calculation_type = 'audit') AS audit,
+                        (SELECT COUNT(*)::int FROM audit_trail WHERE company_id = $1) AS audit,
                         (SELECT COUNT(*)::int FROM company_members WHERE company_id = $1) AS users,
                         (SELECT COUNT(*)::int FROM reports WHERE company_id = $1) AS history,
                         (SELECT COUNT(*)::int FROM carbon_targets WHERE company_id = $1) AS analytics,
@@ -1917,7 +1917,7 @@ class ReportsService {
         const countQueries = {
             'product': `SELECT COUNT(*) as count FROM products WHERE company_id = $1 AND status <> 'archived'`,
             'activity': `SELECT COUNT(*) as count FROM carbon_calculations WHERE company_id = $1`,
-            'audit': `SELECT COUNT(*) as count FROM carbon_calculations WHERE company_id = $1 AND calculation_type = 'audit'`,
+            'audit': `SELECT COUNT(*) as count FROM audit_trail WHERE company_id = $1`,
             'users': `SELECT COUNT(*) as count FROM company_members WHERE company_id = $1`,
             'history': `SELECT COUNT(*) as count FROM reports WHERE company_id = $1`,
             'analytics': `SELECT COUNT(*) as count FROM carbon_targets WHERE company_id = $1`,
@@ -2003,30 +2003,22 @@ class ReportsService {
                           'product_name', 'product_sku']
             },
             'audit': {
+                // Nhật ký kiểm toán thật (audit_trail) của chính công ty, không phải phép tính carbon.
                 query: `
-                    SELECT cc.id AS calculation_id,
-                           cc.calculation_type, cc.period_start, cc.period_end,
-                           cc.materials_co2e, cc.production_co2e, cc.transport_co2e,
-                           cc.packaging_co2e, cc.total_co2e, cc.methodology,
-                           cc.emission_factor_version, cc.engine_version,
-                           cc.methodology_version, cc.factor_registry_version,
-                           cc.gwp_basis, cc.calculated_at, cc.canonical_input_hash,
-                           cc.is_legacy, cc.notes, cc.created_at,
-                           p.name AS product_name, p.sku AS product_sku
-                    FROM carbon_calculations cc
-                    LEFT JOIN products p ON p.id = cc.product_id
-                    WHERE cc.company_id = $1 AND cc.calculation_type = 'audit'
-                    ORDER BY cc.created_at DESC
+                    SELECT at.created_at, at.data_group, at.changed_field,
+                           at.old_value, at.new_value, at.reason, at.notes,
+                           u.email AS changed_by_email,
+                           at.evidence_document_id
+                    FROM audit_trail at
+                    LEFT JOIN users u ON u.id = at.changed_by
+                    WHERE at.company_id = $1
+                    ORDER BY at.created_at DESC
+                    LIMIT 5000
                 `,
                 params: [companyId],
-                columns: ['calculation_id', 'calculation_type', 'period_start', 'period_end',
-                          'materials_co2e', 'production_co2e', 'transport_co2e',
-                          'packaging_co2e', 'total_co2e', 'methodology',
-                          'emission_factor_version', 'engine_version',
-                          'methodology_version', 'factor_registry_version', 'gwp_basis',
-                          'calculated_at', 'canonical_input_hash', 'is_legacy',
-                          'notes', 'created_at',
-                          'product_name', 'product_sku']
+                columns: ['created_at', 'data_group', 'changed_field', 'old_value',
+                          'new_value', 'reason', 'notes', 'changed_by_email',
+                          'evidence_document_id']
             },
             'users': {
                 query: `

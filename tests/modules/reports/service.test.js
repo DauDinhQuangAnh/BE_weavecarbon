@@ -21,6 +21,22 @@ const { createMockClient } = require('../../helpers/mockPool');
 const { sha256 } = require('../../../src/modules/reports/auditBundle');
 
 describe('ReportsService', () => {
+  test('exports the real company audit trail for the audit dataset, not carbon calculations', async () => {
+    const client = createMockClient();
+    client.query.mockResolvedValueOnce({ rows: [{ created_at: '2026-11-28T10:00:00Z', data_group: 'exports', changed_field: 'dpp.prototype_created' }] });
+    const database = { connect: jest.fn().mockResolvedValue(client) };
+    const service = createReportsService({ database });
+
+    const result = await service.getExportData('company-id', 'audit');
+
+    const [sql, params] = client.query.mock.calls[0];
+    expect(sql).toContain('FROM audit_trail at');
+    expect(sql).not.toContain('carbon_calculations');
+    expect(params).toEqual(['company-id']);
+    expect(result.columns).toEqual(expect.arrayContaining(['data_group', 'changed_field', 'changed_by_email']));
+    expect(result.total).toBe(1);
+  });
+
   test('loads the active V2 template through the injected database port', async () => {
     const template = { id: 'template-id', version: '2.0' };
     const database = { query: jest.fn().mockResolvedValue({ rows: [template] }) };
