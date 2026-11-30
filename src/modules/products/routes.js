@@ -4,6 +4,7 @@ const { authenticate, requireRole } = require('../shared/security');
 const validate = require('../shared/validation');
 const productsService = require('./service');
 const { logAuditTrail } = require('../shared/auditing');
+const { summarizeProductChange } = require('./services/auditDiff');
 const jobQueue = require('../shared/jobQueue');
 const { ASYNC_IMPORT_THRESHOLD } = require('../shared/runtime');
 const {
@@ -265,6 +266,7 @@ router.put('/:id', updateProductValidation, validate, asyncHandler(async (req, r
     return;
   }
 
+  const before = await productsService.getProductById(req.params.id, companyId).catch(() => null);
   const result = await productsService.updateProduct(req.params.id, companyId, req.userId, req.body);
   if (!result.success) {
     return handleProductResultError(res, result, {
@@ -272,13 +274,15 @@ router.put('/:id', updateProductValidation, validate, asyncHandler(async (req, r
       message: 'Unable to update product'
     });
   }
+  const after = await productsService.getProductById(req.params.id, companyId).catch(() => null);
+  const diff = summarizeProductChange(before, after);
   await logAuditTrail({
     companyId,
     userId: req.userId,
     dataGroup: 'products',
     changedField: 'product.updated',
-    oldValue: req.params.id,
-    newValue: result.data?.id || req.params.id,
+    oldValue: diff.oldValue,
+    newValue: diff.newValue,
     reason: 'product.update',
     notes: JSON.stringify({
       message: `Updated product ${result.data?.sku || result.data?.name || req.params.id}`,
