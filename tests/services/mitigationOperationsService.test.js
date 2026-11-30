@@ -33,7 +33,7 @@ describe('G2-04 mitigation operations service',()=>{
     const database = {
       query: jest.fn(async (sql) => {
         if (sql.includes('FROM mitigation_initiative_revisions WHERE id=$1')) {
-          return { rows: [{ id: initId, company_id: companyId, facility_revision_id: facId, initiative_reference: 'INIT-1', revision: 1, title: 'Energy Efficiency', lifecycle_status: 'proposed', owner_name: 'Lead', baseline_year: 2025, target_reduction_tco2e: 10, planned_start: '2026-01-01', planned_end: '2027-12-31', methodology: {}, assumptions: {}, evidence_snapshot: [] }] };
+          return { rows: [{ id: initId, company_id: companyId, facility_revision_id: facId, initiative_reference: 'INIT-1', revision: 1, title: 'Energy Efficiency', lifecycle_status: 'approved_internal', owner_name: 'Lead', baseline_year: 2025, target_reduction_tco2e: 10, planned_start: '2026-01-01', planned_end: '2027-12-31', methodology: {}, assumptions: {}, evidence_snapshot: [] }] };
         }
         throw new Error(`Unexpected SQL: ${sql}`);
       }),
@@ -44,5 +44,31 @@ describe('G2-04 mitigation operations service',()=>{
     expect(result.lifecycleStatus).toBe('in_progress');
     expect(result.revision).toBe(2);
     expect(mockClient.release).toHaveBeenCalled();
+  });
+
+  test('blocks lifecycle jumps, missing reasons and stale revisions', async () => {
+    const initId = id(1), companyId = id(2), userId = id(3);
+    const row = (status, revision = 1) => ({ id: initId, company_id: companyId, facility_revision_id: id(4), initiative_reference: 'INIT-1', revision, lifecycle_status: status, assumptions: {}, evidence_snapshot: [] });
+    let current = row('approved_internal');
+    const client = { query: jest.fn(async (sql) => {
+      if (sql.includes('SELECT COALESCE(MAX(revision),0)+1')) return { rows: [{ revision: 3 }] };
+      return {};
+    }), release: jest.fn() };
+    const database = { query: jest.fn(async () => ({ rows: [current] })), connect: jest.fn(async () => client) };
+    const service = new MitigationOperationsService(database);
+
+    const jump = await service.transitionInitiativeLifecycle(companyId, userId, initId, { lifecycleStatus: 'completed', reason: 'skip' });
+    expect(jump).toMatchObject({ blocked: true, code: 'MITIGATION_LIFECYCLE_ORDER' });
+
+    const noReason = await service.transitionInitiativeLifecycle(companyId, userId, initId, { lifecycleStatus: 'in_progress', reason: ' ' });
+    expect(noReason).toMatchObject({ blocked: true, code: 'MITIGATION_LIFECYCLE_REASON_REQUIRED' });
+
+    current = row('completed');
+    const final = await service.transitionInitiativeLifecycle(companyId, userId, initId, { lifecycleStatus: 'cancelled', reason: 'x' });
+    expect(final).toMatchObject({ blocked: true, code: 'MITIGATION_LIFECYCLE_ORDER' });
+
+    current = row('approved_internal', 1);
+    const stale = await service.transitionInitiativeLifecycle(companyId, userId, initId, { lifecycleStatus: 'in_progress', reason: 'start' });
+    expect(stale).toMatchObject({ blocked: true, code: 'MITIGATION_NOT_LATEST' });
   });
 });

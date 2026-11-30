@@ -4,6 +4,15 @@ const { RULESET, validateInitiative, validateScenario, validateAllocation, posit
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const controlled = (items) => items.every((item) => ['locked', 'third_party_verified'].includes(item.status) && /^[a-f0-9]{64}$/i.test(item.checksumSha256) && item.fileSizeBytes > 0);
 
+// Initiatives move forward one step at a time; completed and cancelled are final.
+const LIFECYCLE_TRANSITIONS = {
+  proposed: ['approved_internal', 'cancelled'],
+  approved_internal: ['in_progress', 'cancelled'],
+  in_progress: ['completed', 'cancelled'],
+  completed: [],
+  cancelled: []
+};
+
 class MitigationOperationsService {
   constructor(database = pool) { this.database = database; }
   async companyExists(companyId) { const result = await this.database.query('SELECT id FROM companies WHERE id=$1', [companyId]); return Boolean(result.rows[0]); }
@@ -51,9 +60,22 @@ class MitigationOperationsService {
     if (!allowed.includes(lifecycleStatus)) {
       return { blocked: true, code: 'MITIGATION_LIFECYCLE_INVALID', message: `lifecycleStatus must be one of: ${allowed.join(', ')}` };
     }
+    if (!String(reason || '').trim()) {
+      return { blocked: true, code: 'MITIGATION_LIFECYCLE_REASON_REQUIRED', message: 'Cần nhập lý do chuyển trạng thái.' };
+    }
     const found = await this.database.query('SELECT * FROM mitigation_initiative_revisions WHERE id=$1 AND company_id=$2', [initiativeId, companyId]);
     const initiative = found.rows[0];
     if (!initiative) return null;
+    const nextAllowed = LIFECYCLE_TRANSITIONS[initiative.lifecycle_status] || [];
+    if (!nextAllowed.includes(lifecycleStatus)) {
+      return {
+        blocked: true,
+        code: 'MITIGATION_LIFECYCLE_ORDER',
+        message: nextAllowed.length
+          ? `Không thể chuyển từ ${initiative.lifecycle_status} sang ${lifecycleStatus}; bước tiếp theo hợp lệ: ${nextAllowed.join(', ')}.`
+          : `Sáng kiến đang ở trạng thái ${initiative.lifecycle_status} nên không chuyển tiếp được.`
+      };
+    }
 
     const client = await this.database.connect();
     try {
@@ -61,6 +83,10 @@ class MitigationOperationsService {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`${companyId}:mitigation:${initiative.initiative_reference}`]);
       const next = await client.query('SELECT COALESCE(MAX(revision),0)+1 AS revision FROM mitigation_initiative_revisions WHERE company_id=$1 AND initiative_reference=$2', [companyId, initiative.initiative_reference]);
       const nextRev = Number(next.rows[0].revision);
+      if (nextRev !== Number(initiative.revision) + 1) {
+        await client.query('ROLLBACK');
+        return { blocked: true, code: 'MITIGATION_NOT_LATEST', message: 'Chỉ chuyển trạng thái từ revision mới nhất của sáng kiến.' };
+      }
 
       const assumptions = { ...(initiative.assumptions || {}), transitionReason: reason || null, transitionNotes: notes || null };
       const evidence = initiative.evidence_snapshot || [];
