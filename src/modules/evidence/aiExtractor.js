@@ -1124,8 +1124,8 @@ function evaluateExtractionCompleteness(kind, rawData) {
 // Gemini direct call. The API key is read ONLY from the environment
 // (GEMINI_API_KEY). Never embed a key in source - a previously embedded key
 // must be treated as compromised and revoked.
-const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
-const DEFAULT_GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash'];
+const DEFAULT_GEMINI_MODEL = 'gemini-3.1-flash-lite';
+const DEFAULT_GEMINI_FALLBACK_MODELS = ['gemini-3-flash-preview'];
 
 function resolveGeminiApiKey() {
   if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY;
