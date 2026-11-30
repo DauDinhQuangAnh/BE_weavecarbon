@@ -119,18 +119,28 @@ async function getOverview(companyId, trendMonths) {
 
   const statsQuery = `
     WITH tracked_products AS (
-      SELECT id, materials_co2e, production_co2e, packaging_co2e,
-             transport_co2e, data_confidence_score
-      FROM products
-      WHERE company_id = $1
-        AND status <> 'archived'
+      -- Product CO2e columns are per unit; the dashboard total is for the tracked
+      -- batches, so each product is weighted by the quantity of its latest assessment
+      -- (default 1 when none is recorded). Shipment transport below is already a batch total.
+      SELECT p.id, p.materials_co2e, p.production_co2e, p.packaging_co2e,
+             p.transport_co2e, p.data_confidence_score,
+             CASE
+               WHEN (ps.payload->>'quantity') ~ '^[0-9]+(\\.[0-9]+)?$'
+                 AND (ps.payload->>'quantity')::numeric > 0
+               THEN (ps.payload->>'quantity')::numeric
+               ELSE 1
+             END AS batch_quantity
+      FROM products p
+      LEFT JOIN latest_product_assessment_snapshots ps ON ps.product_id = p.id
+      WHERE p.company_id = $1
+        AND p.status <> 'archived'
     ),
     product_totals AS (
       SELECT
-        COALESCE(SUM(tp.materials_co2e), 0) as materials,
-        COALESCE(SUM(tp.production_co2e), 0) as production,
-        COALESCE(SUM(tp.packaging_co2e), 0) as packaging,
-        COALESCE(SUM(tp.transport_co2e), 0) as product_transport,
+        COALESCE(SUM(tp.materials_co2e * tp.batch_quantity), 0) as materials,
+        COALESCE(SUM(tp.production_co2e * tp.batch_quantity), 0) as production,
+        COALESCE(SUM(tp.packaging_co2e * tp.batch_quantity), 0) as packaging,
+        COALESCE(SUM(tp.transport_co2e * tp.batch_quantity), 0) as product_transport,
         COUNT(tp.id)::int as total_skus,
         COALESCE(AVG(tp.data_confidence_score), 0) as data_confidence
       FROM tracked_products tp

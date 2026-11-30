@@ -38,3 +38,12 @@ test('carbon basis rejects mixing facility and supplier subjects', () => {
   expect(controls.carbonSnapshot(input).errors).toEqual([]);
   expect(controls.carbonSnapshot({ ...input, facilityRevisionId: c }).errors).toContain('Exactly one subject revision matching subjectKind is required.');
 });
+
+test('carbon basis intensity must equal gross kgCO2e divided by activity quantity', () => {
+  const input = { subjectKind: 'supplier', supplierRevisionId: a, reportingPeriodStart: '2025-01-01', reportingPeriodEnd: '2025-12-31',
+    grossKgCo2e: 125000, activityQuantity: 500, activityUnit: 'tấn SP', boundary: 'Scope 1+2 nhà máy.', methodologyReference: 'GHG Protocol',
+    sourceKind: 'supplier_specific', dataQualityLevel: 'L2', evidenceDocumentId: b };
+  expect(controls.carbonSnapshot({ ...input, intensityKgCo2e: 250 }).errors).toEqual([]);
+  expect(controls.carbonSnapshot({ ...input, intensityKgCo2e: 300 }).errors).toContain('Intensity must equal grossKgCo2e / activityQuantity (250).');
+  expect(controls.carbonSnapshot({ ...input, intensityKgCo2e: null }).errors).toContain('Activity quantity, unit and intensity must be supplied together.');
+});

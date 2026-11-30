@@ -103,6 +103,14 @@ function carbonSnapshot(input = {}) {
   if (!number(value.grossKgCo2e, 0, 1e18, 8)) errors.push('grossKgCo2e is invalid.');
   const hasActivity = value.activityQuantity !== null || value.activityUnit !== null || value.intensityKgCo2e !== null;
   if (hasActivity && (!number(value.activityQuantity, 0.00000001, 1e18, 8) || !bounded(value.activityUnit, 100) || !number(value.intensityKgCo2e, 0, 1e18, 8))) errors.push('Activity quantity, unit and intensity must be supplied together.');
+  else if (hasActivity && Number(value.activityQuantity) > 0) {
+    // Cường độ phải khớp kgCO2e gộp ÷ lượng hoạt động (sai số làm tròn ≤ 0,5%).
+    const expected = Number(value.grossKgCo2e) / Number(value.activityQuantity);
+    const given = Number(value.intensityKgCo2e);
+    if (Number.isFinite(expected) && Math.abs(given - expected) > Math.max(1e-6, Math.abs(expected) * 0.005)) {
+      errors.push(`Intensity must equal grossKgCo2e / activityQuantity (${Math.round(expected * 1e6) / 1e6}).`);
+    }
+  }
   if (!bounded(value.boundary, 4000) || !bounded(value.methodologyReference, 500)) errors.push('Boundary and methodology reference are required.');
   if (!['supplier_specific', 'facility_inventory', 'estimated', 'proxy'].includes(value.sourceKind)) errors.push('sourceKind is invalid.');
   if ((value.subjectKind === 'supplier' && value.sourceKind === 'facility_inventory') ||

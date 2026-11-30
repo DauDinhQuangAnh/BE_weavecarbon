@@ -178,7 +178,8 @@ async function listShipments(companyId, filters = {}) {
         s.updated_at,
         COUNT(DISTINCT sl.id) AS legs_count,
         COUNT(DISTINCT sp.id) AS products_count,
-        (ARRAY_AGG(sl.transport_mode ORDER BY sl.leg_order)
+        -- Phương thức chính = chặng dài nhất (không phải chặng đầu tiên, thường là xe tải ra cảng).
+        (ARRAY_AGG(sl.transport_mode ORDER BY sl.distance_km DESC NULLS LAST, sl.leg_order)
           FILTER (WHERE sl.id IS NOT NULL))[1] AS primary_transport_mode
       FROM shipments s
       LEFT JOIN shipment_legs sl ON s.id = sl.shipment_id

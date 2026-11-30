@@ -5,6 +5,9 @@ const { createAppError } = require('../utils/appError');
 const logger = require('../utils/logger');
 const { getCorrelationId } = require('../middleware/requestContext');
 const { buildProductHotspotSuggestions } = require('./chatService/productHotspotSuggestions');
+const { buildCompanyDataRecommendations } = require('./chatService/companyDataRecommendations');
+
+const COMPANY_RAG_TIMEOUT_MS = 25000;
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 20;
@@ -978,22 +981,79 @@ class ChatService {
     }
   }
 
+  async loadCompanyRecommendationData(companyId) {
+    const safeQuery = async (sql) => {
+      try {
+        return (await pool.query(sql, [companyId])).rows;
+      } catch (error) {
+        logger.warn({ err: error, companyId }, '[chat] company recommendation data query failed');
+        return [];
+      }
+    };
+    const [products, evidence, inventories] = await Promise.all([
+      safeQuery(`SELECT sku, name, materials_co2e, production_co2e, transport_co2e, packaging_co2e,
+                        data_confidence_score
+                 FROM public.products WHERE company_id = $1 AND status <> 'archived'`),
+      safeQuery(`SELECT COUNT(*)::int AS total,
+                        COUNT(*) FILTER (WHERE status NOT IN ('locked', 'third_party_verified'))::int AS unlocked
+                 FROM public.evidence_documents WHERE company_id = $1`),
+      safeQuery('SELECT COUNT(*)::int AS total FROM public.corporate_ghg_inventory_revisions WHERE company_id = $1')
+    ]);
+    return {
+      products,
+      totalEvidence: evidence[0]?.total || 0,
+      unlockedEvidence: evidence[0]?.unlocked || 0,
+      inventoryCount: inventories[0]?.total || 0
+    };
+  }
+
   async generateCompanyRecommendations(userId, companyId, requestedCompanyId, payload = {}) {
     await this.assertCompanyAccess(companyId, requestedCompanyId, payload.company_id);
 
-    const runtime = await this.resolveRuntimeConfigForCompany(userId, companyId);
-    const response = await this.callRagRecommendation(
-      runtime.config,
-      `/recommendations/company/${encodeURIComponent(requestedCompanyId)}`,
-      {
-        company_id: requestedCompanyId,
-        language: compactWhitespace(payload.language) || 'vi'
-      }
+    // Khuyến nghị từ dữ liệu thật của công ty luôn có và đứng trước; gợi ý RAG (chung, có thể
+    // chậm) chỉ bổ sung phía sau và bị bỏ qua nếu lỗi/quá thời gian.
+    const dataRecommendations = buildCompanyDataRecommendations(
+      await this.loadCompanyRecommendationData(requestedCompanyId)
     );
 
+    let ragResponse = null;
+    let configSource = 'rule_based';
+    try {
+      const runtime = await this.resolveRuntimeConfigForCompany(userId, companyId);
+      configSource = runtime.config_source;
+      let timer;
+      ragResponse = await Promise.race([
+        this.callRagRecommendation(
+          runtime.config,
+          `/recommendations/company/${encodeURIComponent(requestedCompanyId)}`,
+          {
+            company_id: requestedCompanyId,
+            language: compactWhitespace(payload.language) || 'vi'
+          }
+        ),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(createAppError('RAG backend request timed out', { statusCode: 504, code: 'CHAT_SEND_FAILED' })),
+            COMPANY_RAG_TIMEOUT_MS
+          );
+          if (typeof timer.unref === 'function') timer.unref();
+        })
+      ]).finally(() => clearTimeout(timer));
+    } catch (error) {
+      if (dataRecommendations.length === 0) throw error;
+      logger.warn({ err: error, companyId }, '[chat] RAG company recommendations unavailable; returning data-based ones');
+    }
+
+    const ragRecommendations = Array.isArray(ragResponse?.recommendations)
+      ? ragResponse.recommendations.map((item) => ({ ...item, source: item?.source || 'rag' }))
+      : [];
+
     return {
-      ...response,
-      config_source: runtime.config_source
+      ...(ragResponse || {}),
+      company_id: requestedCompanyId,
+      recommendations: [...dataRecommendations, ...ragRecommendations],
+      source: ragRecommendations.length ? 'company_data+rag' : 'company_data',
+      config_source: configSource
     };
   }
 
