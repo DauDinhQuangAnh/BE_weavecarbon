@@ -27,7 +27,7 @@ describe('Gemini configuration (no embedded key)', () => {
     delete process.env.GEMINI_MODEL;
     delete process.env.GEMINI_FALLBACK_MODELS;
     const models = resolveGeminiModels();
-    expect(models[0]).toBe('gemini-3.1-flash-lite');
+    expect(models[0]).toBe('gemini-3-flash-preview');
     expect(models.some((m) => /gemini-(1\.5|2\.0)/.test(m))).toBe(false);
   });
 
