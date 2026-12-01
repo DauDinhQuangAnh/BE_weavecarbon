@@ -758,7 +758,8 @@ class ChatService {
       );
 
       const responsePayload = isObject(payload) ? payload : {};
-      const answer = compactWhitespace(responsePayload.answer || responsePayload.retrieved_data || '');
+      const rawAnswer = responsePayload.answer || responsePayload.retrieved_data || '';
+      const answer = String(rawAnswer).replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       if (!answer) {
         throw createAppError('RAG backend returned an empty answer', {
           statusCode: 502,
