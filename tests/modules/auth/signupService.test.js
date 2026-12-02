@@ -143,7 +143,8 @@ describe('auth signup service', () => {
       role: 'b2b',
       company: null,
       analytics_user_key: 'user-key',
-      requires_email_verification: true
+      requires_email_verification: true,
+      verification_email_sent: true
     });
     expect(fixture.tokenService.generateVerificationToken)
       .toHaveBeenCalledWith('user@example.com');
@@ -159,5 +160,18 @@ describe('auth signup service', () => {
       user_id: 'user-1',
       company_id: null
     }));
+  });
+
+  test('reports verification_email_sent as false when mailer returns false', async () => {
+    const fixture = createFixture();
+    fixture.email.sendVerificationEmail.mockResolvedValue(false);
+
+    await expect(fixture.service.registerWithSideEffects(signup, {
+      frontendOrigin: 'https://app.example.com'
+    })).resolves.toMatchObject({
+      requires_email_verification: true,
+      verification_email_sent: false
+    });
+    expect(fixture.log.error).toHaveBeenCalled();
   });
 });

@@ -56,13 +56,16 @@ function createVerificationService({
       if (user.email_verified) fail('Email already verified', 400, 'ALREADY_VERIFIED');
 
       const verificationToken = tokenService.generateVerificationToken(emailAddress);
-      await email.sendVerificationEmail(
+      const sent = await email.sendVerificationEmail(
         emailAddress,
         verificationToken,
         user.full_name,
         null,
         { frontendOrigin }
       );
+      if (sent === false) {
+        fail('Failed to send verification email', 503, 'EMAIL_SEND_FAILED');
+      }
       return { sent: true, hidden: false };
     },
 

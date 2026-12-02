@@ -72,9 +72,19 @@ function createSignupService({
       const { email, fullName, role } = input;
       const { user, profile, company } = await register(input);
       const verificationToken = tokenService.generateVerificationToken(email);
-      mailer.sendVerificationEmail(email, verificationToken, fullName, null, {
-        frontendOrigin
-      }).catch((error) => log.error({ err: error }, 'Failed to send verification email'));
+      let verificationEmailSent = true;
+      try {
+        const sent = await mailer.sendVerificationEmail(email, verificationToken, fullName, null, {
+          frontendOrigin
+        });
+        verificationEmailSent = sent !== false;
+        if (!verificationEmailSent) {
+          log.error({ email }, 'Failed to send verification email');
+        }
+      } catch (error) {
+        verificationEmailSent = false;
+        log.error({ err: error }, 'Failed to send verification email');
+      }
 
       try {
         await analytics.trackEvent({
@@ -110,7 +120,8 @@ function createSignupService({
         role,
         company: httpSupport.attachAnalyticsCompany(company),
         analytics_user_key: analyticsIdentity.analytics_user_key,
-        requires_email_verification: true
+        requires_email_verification: true,
+        verification_email_sent: verificationEmailSent
       };
     }
   };

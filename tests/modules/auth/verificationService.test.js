@@ -135,6 +135,15 @@ describe('auth verification service', () => {
     );
   });
 
+  test('throws 503 EMAIL_SEND_FAILED when resend email delivery returns false', async () => {
+    const fixture = createFixture({
+      email: { sendVerificationEmail: jest.fn().mockResolvedValue(false) }
+    });
+
+    await expect(fixture.service.resendVerification('user@example.com'))
+      .rejects.toMatchObject({ code: 'EMAIL_SEND_FAILED', statusCode: 503 });
+  });
+
   test('rejects a disabled company invite before changing user state', async () => {
     const fixture = createFixture({
       repository: { findCompanyMembership: jest.fn().mockResolvedValue({ status: 'disabled' }) }
