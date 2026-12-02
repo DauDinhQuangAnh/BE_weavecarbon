@@ -225,11 +225,18 @@ class ProductsService {
                         return clampConfidenceScore(row.data_confidence_score);
                     })();
 
+                    const summaryDestinationMarket = extractDestinationMarketFromPayload(
+                        snapshotSummary,
+                        row.target_markets
+                    );
+
                     return {
                         id: row.id,
                         productCode: row.sku,
                         productName: row.name,
                         productType: row.category,
+                        destinationMarket: summaryDestinationMarket,
+                        targetMarkets: Array.isArray(row.target_markets) ? row.target_markets : [],
                         weightPerUnit: row.weight_kg ? row.weight_kg * 1000 : null,
                         quantity: snapshotSummary.quantity || null,
                         status: dbToFeStatus(row.status),

@@ -664,12 +664,17 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     if (serialMatch) serialNumber = serialMatch[1].trim();
 
     // Dates & Periods
-    const periodRange = rawText.match(/Từ ngày\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\s*đến ngày\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i);
+    const periodRange =
+      rawText.match(/Từ ngày\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\s*đến ngày\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i) ||
+      rawText.match(/K[ỳy]\s*h[óo]a\s*[đd][ơo]n:\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\s*[-–]\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i);
     if (periodRange) {
       periodStart = normalizeIsoDate(periodRange[1]);
       periodEnd = normalizeIsoDate(periodRange[2]);
+      if (!billingPeriod && periodStart) billingPeriod = periodStart.slice(0, 7);
     }
-    const billMonthMatch = rawText.match(/Kỳ hóa đơn:\s*Tháng\s*(\d{1,2})\s*năm\s*(\d{4})/i);
+    const billMonthMatch =
+      rawText.match(/K[ỳy]\s*h[óo]a\s*[đd][ơo]n:\s*Th[áa]ng\s*(\d{1,2})\s*n[ăa]m\s*(\d{4})/i) ||
+      rawText.match(/K[ỳy]\s*(\d{1,2})[/.-](\d{4})/i);
     if (billMonthMatch) {
       billingPeriod = `${billMonthMatch[2]}-${billMonthMatch[1].padStart(2, '0')}`;
     }
@@ -688,9 +693,10 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     if (reactiveMatch) reactiveKvarh = parseLocaleNumber(reactiveMatch[1]);
 
     // Total kWh
-    const totalKwhMatch = rawText.match(/Tổng sản lượng điện[^:]*:\s*([\d.,]+)\s*kWh/i) ||
-                          rawText.match(/tiêu thụ:\s*([\d.,]+)\s*kWh/i) ||
-                          rawText.match(/(\d+[\d.,]*)\s*kWh/i);
+    const totalKwhMatch =
+      rawText.match(/T[ổo]ng\s*(?:s[ảa]n\s*l[ượ][ơo]ng|điện|dien)\s*(?:điện|dien|n[ăa]ng)?[^:\r\n]*:\s*([\d.,]+)\s*kWh/i) ||
+      rawText.match(/ti[êe]u\s*th[ụu]:\s*([\d.,]+)\s*kWh/i) ||
+      rawText.match(/(\d+[\d.,]*)\s*kWh/i);
     if (totalKwhMatch) {
       kwhTotal = parseLocaleNumber(totalKwhMatch[1]);
     } else if (kwhNormal != null || kwhPeak != null || kwhOffpeak != null) {
@@ -698,15 +704,17 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     }
 
     // Money amounts
-    const subMatch = rawText.match(/Tiền điện chưa[^:]*:\s*([\d.,]+)\s*(?:đ|vnđ)/i);
-    if (subMatch) subtotalAmount = parseFloat(subMatch[1].replace(/\./g, '').replace(/,/g, '.'));
+    const subMatch = rawText.match(/Tiền điện chưa[^:]*:\s*([\d.,]+)\s*(?:đ|vnđ|vnd)/i);
+    if (subMatch) subtotalAmount = parseLocaleNumber(subMatch[1]);
 
-    const vatMatch = rawText.match(/Tiền thuế GTGT:\s*([\d.,]+)\s*(?:đ|vnđ)/i);
-    if (vatMatch) vatAmount = parseFloat(vatMatch[1].replace(/\./g, '').replace(/,/g, '.'));
+    const vatMatch = rawText.match(/Tiền thuế GTGT:\s*([\d.,]+)\s*(?:đ|vnđ|vnd)/i);
+    if (vatMatch) vatAmount = parseLocaleNumber(vatMatch[1]);
 
-    const totalMoneyMatch = rawText.match(/Tổng cộng tiền thanh toán[^:]*:\s*([\d.,]+)\s*(?:đ|vnđ)/i) ||
-                           rawText.match(/Tổng tiền thanh toán[^:]*:\s*([\d.,]+)\s*(?:đ|vnđ)/i);
-    if (totalMoneyMatch) totalAmount = parseFloat(totalMoneyMatch[1].replace(/\./g, '').replace(/,/g, '.'));
+    const totalMoneyMatch =
+      rawText.match(/T[ổo]ng\s*c[ộo]ng\s*ti[ềe]n\s*thanh\s*to[áa]n[^:]*:\s*([\d.,]+)\s*(?:đ|vnđ|vnd)/i) ||
+      rawText.match(/T[ổo]ng\s*ti[ềe]n\s*thanh\s*to[áa]n[^:]*:\s*([\d.,]+)\s*(?:đ|vnđ|vnd)/i) ||
+      rawText.match(/Th[àa]nh\s*ti[ềe]n:\s*([\d.,]+)\s*(?:đ|vnđ|vnd)/i);
+    if (totalMoneyMatch) totalAmount = parseLocaleNumber(totalMoneyMatch[1]);
 
     confidence = 0.96;
     summary = `Hóa đơn tiền điện 3 giá từ ${supplier}, tổng sản lượng ${kwhTotal?.toLocaleString('vi-VN') || 0} kWh (BT: ${kwhNormal || 0}, CĐ: ${kwhPeak || 0}, TĐ: ${kwhOffpeak || 0}), tổng tiền ${totalAmount?.toLocaleString('vi-VN') || 0} VNĐ`;
@@ -855,14 +863,14 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     detectedKind = 'bill_of_lading';
     title = 'Vận đơn đường biển quốc tế (Ocean B/L)';
 
-    const blMatch = rawText.match(/B\/L Number:\s*([A-Z0-9]+)/i);
+    const blMatch = rawText.match(/B\/L\s*(?:Number|No\.?):\s*([A-Z0-9-]+)/i);
     if (blMatch) blNumber = blMatch[1].trim();
     invoiceNumber = blNumber;
 
     if (lowerText.includes('maersk')) carrierName = 'Maersk Line A/S';
     else if (lowerText.includes('msc')) carrierName = 'Mediterranean Shipping Company (MSC)';
     else if (lowerText.includes('cma cgm')) carrierName = 'CMA CGM Group';
-    else if (lowerText.includes('one')) carrierName = 'Ocean Network Express (ONE)';
+    else if (lowerText.includes('ocean network express') || /\bone\b/i.test(rawText)) carrierName = 'Ocean Network Express (ONE)';
     else carrierName = 'Hãng vận tải quốc tế';
 
     supplier = carrierName;
@@ -873,10 +881,10 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
       vesselVoyage = `${vesselMatch[1].trim()}${voyMatch ? ' / ' + voyMatch[1].trim() : ''}`;
     }
 
-    const polMatch = rawText.match(/Port of Loading \(POL\):\s*([^\r\n(]+)/i);
+    const polMatch = rawText.match(/Port of Loading(?:\s*\(POL\))?:\s*([^\r\n(]+)/i);
     if (polMatch) portOfLoading = polMatch[1].trim();
 
-    const podMatch = rawText.match(/Port of Discharge \(POD\):\s*([^\r\n(]+)/i);
+    const podMatch = rawText.match(/Port of Discharge(?:\s*\(POD\))?:\s*([^\r\n(]+)/i);
     if (podMatch) portOfDischarge = podMatch[1].trim();
 
     const cntrMatch = rawText.match(/Container Number:\s*([A-Z0-9]+)/i);
@@ -885,11 +893,13 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     const cntrTypeMatch = rawText.match(/Container Type:\s*([^\r\n]+)/i);
     if (cntrTypeMatch) containerType = cntrTypeMatch[1].trim();
 
-    const weightMatch = rawText.match(/Gross Weight:\s*([\d.,]+)\s*KGS/i);
-    if (weightMatch) grossWeightKg = parseFloat(weightMatch[1].replace(/,/g, ''));
+    const weightMatch = rawText.match(/Gross Weight:\s*([\d.,]+)\s*(?:KGS|KG)\b/i);
+    if (weightMatch) grossWeightKg = parseLocaleNumber(weightMatch[1]);
 
-    const distMatch = rawText.match(/Estimated Transit Distance:[^(\r\n]*\(([\d.,]+)\s*km\)/i);
-    if (distMatch) estimatedDistanceKm = parseFloat(distMatch[1].replace(/,/g, ''));
+    const distMatch =
+      rawText.match(/Estimated Transit Distance:[^(\r\n]*\(([\d.,]+)\s*km\)/i) ||
+      rawText.match(/Sea Distance:\s*([\d.,]+)\s*km/i);
+    if (distMatch) estimatedDistanceKm = parseLocaleNumber(distMatch[1]);
 
     const footprintMatch = rawText.match(/Calculated Logistics Footprint:\s*([\d.,]+)\s*tco2e/i);
     if (footprintMatch) logisticsEmissionTco2e = parseFloat(footprintMatch[1]);
@@ -902,8 +912,11 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     }
 
     confidence = 0.96;
-    title = `Vận đơn đường biển Maersk (${blNumber || 'B/L'} - Cát Lái đến Rotterdam)`;
-    summary = `Vận đơn đường biển B/L ${blNumber} bởi ${carrierName}, tuyến ${portOfLoading || 'VN'} -> ${portOfDischarge || 'EU'}, tải trọng ${grossWeightKg?.toLocaleString('vi-VN') || 0} kg, phát thải logistics ${logisticsEmissionTco2e || 0} tCO₂e`;
+    const routeLabel = portOfLoading && portOfDischarge
+      ? `${portOfLoading} đến ${portOfDischarge}`
+      : 'quốc tế';
+    title = `Vận đơn đường biển ${carrierName} (${blNumber || 'B/L'} - ${routeLabel})`;
+    summary = `Vận đơn đường biển B/L ${blNumber || 'N/A'} bởi ${carrierName}, tuyến ${portOfLoading || 'VN'} -> ${portOfDischarge || 'EU'}, tải trọng ${grossWeightKg?.toLocaleString('vi-VN') || 0} kg${estimatedDistanceKm ? `, quãng đường ${estimatedDistanceKm.toLocaleString('vi-VN')} km` : ''}, phát thải logistics ${logisticsEmissionTco2e || 0} tCO₂e`;
   }
   // 6. SUPPLIER ENVIRONMENTAL CERTIFICATE (GOTS / GRS / ISO)
   else if (
