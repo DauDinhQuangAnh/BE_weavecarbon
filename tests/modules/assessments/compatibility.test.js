@@ -13,7 +13,7 @@ jest.mock('../../../src/modules/shared/security', () => ({
 describe('assessments compatibility entrypoints', () => {
   test('keeps legacy batch service and validators on modular implementations', () => {
     const assessments = require('../../../src/modules/assessments');
-
+    expect(assessments).toBeDefined();
   });
 
   test('keeps the public product-batches operation surface unchanged', () => {

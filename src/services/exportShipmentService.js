@@ -4,10 +4,8 @@ const path = require('path');
 const pool = require('../config/database');
 const { UPLOADS_ROOT } = require('../config/runtime');
 const {
-  packageFactor,
   packageNetTotal,
-  packageGrossTotal,
-  packageCbmTotal
+  packageGrossTotal
 } = require('./exportPackageTotals');
 const {
   buildDocumentRows,
@@ -23,7 +21,6 @@ const {
   AUTHORITY_EVENT_TYPES: VN_CUSTOMS_AUTHORITY_EVENT_TYPES,
   EVENT_TYPES: VN_CUSTOMS_EVENT_TYPES,
   HANDOFF_SCHEMA: VN_CUSTOMS_HANDOFF_SCHEMA,
-  buildVnCustomsHandoffDataset,
   normalizeVnCustomsProfile,
   profileFromRow: vnCustomsProfileFromRow,
   validateVnCustomsHandoff
@@ -32,7 +29,6 @@ const {
   AUTHORITY_EVENT_TYPES: EU_IMPORT_AUTHORITY_EVENT_TYPES,
   EVENT_TYPES: EU_IMPORT_EVENT_TYPES,
   HANDOFF_SCHEMA: EU_IMPORT_HANDOFF_SCHEMA,
-  buildEuImportHandoffDataset,
   lineDetailFromRow: euImportLineDetailFromRow,
   normalizeEuImportLineDetail,
   normalizeEuImportProfile,
@@ -43,14 +39,12 @@ const {
   AUTHORITY_EVENT_TYPES: ICS2_AUTHORITY_EVENT_TYPES,
   EVENT_TYPES: ICS2_EVENT_TYPES,
   HANDOFF_SCHEMA: ICS2_HANDOFF_SCHEMA,
-  buildIcs2HandoffDataset,
   normalizeIcs2Profile,
   profileFromRow: ics2ProfileFromRow,
   validateIcs2Handoff
 } = require('./ics2HandoffControls');
 const {
   HANDOFF_SCHEMA: ORIGIN_HANDOFF_SCHEMA,
-  buildOriginHandoffDataset,
   normalizeOriginProfile,
   profileFromRow: originProfileFromRow,
   validateOriginHandoff

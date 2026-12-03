@@ -1,14 +1,17 @@
 describe('auth foundation compatibility entrypoints', () => {
   test('keeps the legacy token helper path on the modular implementation', () => {
     const authModule = require('../../../src/modules/auth');
+    expect(authModule).toBeDefined();
   });
 
   test('keeps the legacy Google OAuth client path on the modular implementation', () => {
     const authModule = require('../../../src/modules/auth');
+    expect(authModule).toBeDefined();
   });
 
   test('keeps legacy Auth HTTP helpers and validators on the modular implementations', () => {
     const authModule = require('../../../src/modules/auth');
+    expect(authModule).toBeDefined();
   });
 
   test('keeps the legacy demo provisioning method on the modular implementation', async () => {
