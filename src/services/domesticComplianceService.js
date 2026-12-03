@@ -345,7 +345,7 @@ class DomesticComplianceService {
                         complianceDocumentId: matchedDocument.id,
                         productIds: [product.id],
                         userId: null,
-                        source: 'company_domestic_auto'
+                        source: 'batch_publish'
                     });
                     linkedRow = {
                         product_id: product.id,

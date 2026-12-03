@@ -857,7 +857,7 @@ class ExportMarketsService {
                             complianceDocumentId: result.rows[0].id,
                             productIds: allProductIds,
                             userId,
-                            source: 'company_domestic_auto'
+                            source: 'manual'
                         });
                     }
                 }

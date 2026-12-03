@@ -173,7 +173,7 @@ describe('Retest fixes: AI Extractor, Domestic Compliance auto-link, and Weavey 
         marketCode: 'VN',
         complianceDocumentId: 'doc-1',
         productIds: ['prod-1'],
-        source: 'company_domestic_auto'
+        source: 'batch_publish'
       }));
     } finally {
       linkSpy.mockRestore();
@@ -182,5 +182,24 @@ describe('Retest fixes: AI Extractor, Domestic Compliance auto-link, and Weavey 
       listReqSpy.mockRestore();
       placeholdersSpy.mockRestore();
     }
+  });
+
+  test('reports pdfService resolves BeVietnamPro font files from src/assets/fonts and generates valid PDF', async () => {
+    const pdfService = require('../../src/modules/reports/pdfService');
+    const mockClient = {
+      query: jest.fn().mockImplementation(async (sql) => {
+        if (String(sql).toUpperCase().includes('COUNT(')) {
+          return { rows: [{ count: '0' }] };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn()
+    };
+    const mockDb = {
+      connect: jest.fn().mockResolvedValue(mockClient)
+    };
+    const { buffer } = await pdfService.generatePdf('compliance', 'comp-1', mockDb);
+    expect(Buffer.isBuffer(buffer)).toBe(true);
+    expect(buffer.slice(0, 5).toString('latin1')).toBe('%PDF-');
   });
 });

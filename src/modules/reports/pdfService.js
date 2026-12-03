@@ -12,7 +12,7 @@ const COL_GAP = 6;
 // Embedded Vietnamese-capable fonts. pdfkit's built-in Helvetica is WinAnsi-only
 // and cannot render Vietnamese diacritics (ế, ữ, ạ…), which made every report look
 // broken. Be Vietnam Pro (SIL OFL) covers full Vietnamese + subscript ₂ for "CO₂e".
-const FONT_DIR = path.join(__dirname, '..', 'assets', 'fonts');
+const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const FONT_REGULAR_PATH = path.join(FONT_DIR, 'BeVietnamPro-Regular.ttf');
 const FONT_BOLD_PATH = path.join(FONT_DIR, 'BeVietnamPro-Bold.ttf');
 const FONT = 'VN';
