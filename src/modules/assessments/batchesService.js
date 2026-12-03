@@ -661,6 +661,48 @@ class BatchesService {
     };
   }
 
+  _extractAddressFromSnapshot(rawAddress) {
+    const parsed = this._parseJsonObject(rawAddress);
+    if (!parsed || !parsed.country) return null;
+    return {
+      country: String(parsed.country).trim(),
+      city: String(parsed.city || parsed.stateRegion || '').trim() || null,
+      address: [parsed.streetNumber, parsed.street, parsed.ward, parsed.district, parsed.city, parsed.stateRegion, parsed.country]
+        .map((part) => String(part || '').trim())
+        .filter(Boolean)
+        .join(', ') || String(parsed.address || '').trim() || null,
+      lat: this._toNumber(parsed.lat, null),
+      lng: this._toNumber(parsed.lng, null)
+    };
+  }
+
+  _buildSnapshotShipmentLegs(snapshotTransportLegs, originData, destData, totalWeightKg) {
+    if (!Array.isArray(snapshotTransportLegs) || snapshotTransportLegs.length === 0) {
+      return [];
+    }
+    const legs = [];
+    for (const rawLeg of snapshotTransportLegs) {
+      const mode = this._normalizeTransportMode(rawLeg?.mode || rawLeg?.transport_mode);
+      const distanceKm = this._toNumber(rawLeg?.estimatedDistance ?? rawLeg?.distance_km ?? rawLeg?.distanceKm, 0);
+      if (!mode || distanceKm <= 0) continue;
+      const emissionFactor = this._toNumber(rawLeg?.emissionFactor ?? rawLeg?.emission_factor_used, DEFAULT_EMISSION_FACTOR_BY_MODE[mode] || 0);
+      const co2e = Math.max(0, (totalWeightKg / 1000) * distanceKm * emissionFactor);
+      legs.push({
+        leg_order: legs.length + 1,
+        transport_mode: mode,
+        origin_location: String(rawLeg?.origin || originData?.city || originData?.country || 'Origin').trim(),
+        destination_location: String(rawLeg?.destination || destData?.city || destData?.country || 'Destination').trim(),
+        distance_km: distanceKm,
+        duration_hours: 0,
+        co2e,
+        emission_factor_used: emissionFactor,
+        carrier_name: rawLeg?.carrierName || null,
+        vehicle_type: mode
+      });
+    }
+    return legs;
+  }
+
   /**
    * Publish batch (and optionally create shipment)
    */
@@ -728,11 +770,31 @@ class BatchesService {
       let shipmentId = null;
       let shipmentCreationSkipReason = null;
 
-      // Create shipment only when the batch has enough defensible route data.
-      if (batch.origin_address && batch.destination_address) {
-        const originData = this._parseJsonObject(batch.origin_address);
-        const destData = this._parseJsonObject(batch.destination_address);
+      // Inherit origin/destination and transport legs from the batch's product snapshots
+      // when the batch form itself did not specify explicit logistics addresses.
+      let primarySnapshotPayload = null;
+      try {
+        const snapshotResult = await client.query(
+          `SELECT payload
+           FROM latest_product_assessment_snapshots
+           WHERE company_id = $1 AND product_id = ANY($2::uuid[])
+           LIMIT 1`,
+          [companyId, productIds]
+        );
+        primarySnapshotPayload = this._parseJsonObject(snapshotResult.rows[0]?.payload);
+      } catch {
+        primarySnapshotPayload = null;
+      }
 
+      const originData =
+        this._parseJsonObject(batch.origin_address) ||
+        this._extractAddressFromSnapshot(primarySnapshotPayload?.originAddress);
+      const destData =
+        this._parseJsonObject(batch.destination_address) ||
+        this._extractAddressFromSnapshot(primarySnapshotPayload?.destinationAddress);
+
+      // Create shipment only when the batch (or its product snapshot) has defensible route data.
+      if (originData && destData) {
         if (!originData?.country || !destData?.country) {
           shipmentCreationSkipReason = 'MISSING_LOCATION_COUNTRY';
         } else {
@@ -763,12 +825,25 @@ class BatchesService {
               (sum, p) => sum + parseFloat(p.weight_kg) * parseFloat(p.quantity),
               0
             );
-            const { legs, skipReason } = this._buildBatchShipmentLegs(
+            let { legs, skipReason } = this._buildBatchShipmentLegs(
               batch,
               originData,
               destData,
               totalWeightKg
             );
+
+            if (legs.length === 0 && Array.isArray(primarySnapshotPayload?.transportLegs)) {
+              const snapshotLegs = this._buildSnapshotShipmentLegs(
+                primarySnapshotPayload.transportLegs,
+                originData,
+                destData,
+                totalWeightKg
+              );
+              if (snapshotLegs.length > 0) {
+                legs = snapshotLegs;
+                skipReason = null;
+              }
+            }
 
             if (skipReason) {
               shipmentCreationSkipReason = skipReason;
@@ -904,11 +979,11 @@ class BatchesService {
 
       const result = await client.query(updateQuery, [batchId, shipmentId]);
 
-      // Transition included draft products to published once batch compliance passes
+      // Transition included draft products to active (published in product_status enum)
       if (productIds.length > 0) {
         await client.query(
           `UPDATE products
-           SET status = 'published', updated_at = now()
+           SET status = 'active', updated_at = now()
            WHERE company_id = $1
              AND id = ANY($2::uuid[])
              AND status = 'draft'`,

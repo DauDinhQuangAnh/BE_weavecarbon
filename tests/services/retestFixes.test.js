@@ -207,4 +207,22 @@ describe('Retest fixes: AI Extractor, Domestic Compliance auto-link, and Weavey 
     expect(Buffer.isBuffer(buffer)).toBe(true);
     expect(buffer.slice(0, 5).toString('latin1')).toBe('%PDF-');
   });
+
+  test('batchesService builds defensible shipment legs from product assessment snapshot when batch addresses are null', () => {
+    const batchesService = require('../../src/modules/assessments/batchesService');
+    const origin = batchesService._extractAddressFromSnapshot({ country: 'Vietnam', city: 'Bình Dương' });
+    const dest = batchesService._extractAddressFromSnapshot({ country: 'Germany', city: 'Hamburg' });
+    const legs = batchesService._buildSnapshotShipmentLegs(
+      [{ mode: 'sea', estimatedDistance: 18000, emissionFactor: 0.01612 }],
+      origin,
+      dest,
+      750
+    );
+    expect(origin).toMatchObject({ country: 'Vietnam', city: 'Bình Dương' });
+    expect(dest).toMatchObject({ country: 'Germany', city: 'Hamburg' });
+    expect(legs).toHaveLength(1);
+    expect(legs[0].transport_mode).toBe('sea');
+    expect(legs[0].distance_km).toBe(18000);
+    expect(legs[0].co2e).toBeCloseTo(217.62, 1);
+  });
 });
