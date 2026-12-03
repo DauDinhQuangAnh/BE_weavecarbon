@@ -318,7 +318,9 @@ async function generateBatchExportPdf(doc, companyId, database = pool) {
       client.query('SELECT name FROM companies WHERE id = $1', [companyId]),
       client.query(`
         SELECT s.id, s.reference_number, s.status, s.origin_country,
-               s.destination_country, s.transport_mode, s.total_co2e,
+               s.destination_country,
+               COALESCE(legs.transport_mode, '—') AS transport_mode,
+               s.total_co2e,
                s.total_distance_km, s.created_at,
                COUNT(sp.product_id)::int AS product_count,
                STRING_AGG(
@@ -326,11 +328,16 @@ async function generateBatchExportPdf(doc, companyId, database = pool) {
                  ', '
                ) AS calculation_refs
         FROM shipments s
+        LEFT JOIN LATERAL (
+          SELECT STRING_AGG(DISTINCT sl.transport_mode::text, ', ') AS transport_mode
+          FROM shipment_legs sl
+          WHERE sl.shipment_id = s.id
+        ) legs ON true
         LEFT JOIN shipment_products sp ON sp.shipment_id = s.id
         LEFT JOIN latest_product_assessment_snapshots ps
           ON ps.product_id = sp.product_id AND ps.company_id = s.company_id
         WHERE s.company_id = $1 AND s.status <> 'cancelled'
-        GROUP BY s.id
+        GROUP BY s.id, legs.transport_mode
         ORDER BY s.created_at DESC
       `, [companyId])
     ]);
@@ -356,15 +363,15 @@ async function generateBatchExportPdf(doc, companyId, database = pool) {
     addSectionTitle(doc, 'Chi tiết từng lô hàng');
 
     drawTable(doc, [
-      { label: 'Mã tham chiếu', key: 'reference_number', width: 100 },
-      { label: 'Calc refs', key: 'calculation_refs', width: 90 },
-      { label: 'Trạng thái', key: 'status', width: 70 },
-      { label: 'Xuất phát', key: 'origin_country', width: 70 },
-      { label: 'Đích đến', key: 'destination_country', width: 70 },
-      { label: 'Phương tiện', key: 'transport_mode', width: 70 },
-      { label: 'Khoảng cách (km)', key: 'total_distance_km', format: v => fmtNum(v, 0), width: 70 },
-      { label: 'SP', key: 'product_count', width: 40 },
-      { label: 'CO₂e (kg)', key: 'total_co2e', format: v => fmtNum(v), width: 65 },
+      { label: 'Mã tham chiếu', key: 'reference_number', width: 78 },
+      { label: 'Calc refs', key: 'calculation_refs', width: 68 },
+      { label: 'Trạng thái', key: 'status', width: 52 },
+      { label: 'Xuất phát', key: 'origin_country', width: 58 },
+      { label: 'Đích đến', key: 'destination_country', width: 64 },
+      { label: 'Phương tiện', key: 'transport_mode', width: 48 },
+      { label: 'Cự ly (km)', key: 'total_distance_km', format: v => fmtNum(v, 0), width: 52 },
+      { label: 'SP', key: 'product_count', width: 28 },
+      { label: 'CO₂e (kg)', key: 'total_co2e', format: v => fmtNum(v), width: 62 },
     ], rows);
 
     addSectionTitle(doc, 'Phương pháp tính phát thải vận chuyển');

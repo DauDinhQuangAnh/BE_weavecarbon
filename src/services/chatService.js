@@ -1042,8 +1042,8 @@ class ChatService {
                  ORDER BY reporting_period_end DESC NULLS LAST, created_at DESC
                  LIMIT 6`),
       safeQuery(`SELECT COUNT(*)::int AS total_products,
-                        COUNT(*) FILTER (WHERE LOWER(COALESCE(market_type, '')) = 'export')::int AS export_products,
-                        COUNT(*) FILTER (WHERE LOWER(COALESCE(market_type, '')) <> 'export')::int AS domestic_products
+                        COUNT(*) FILTER (WHERE status = 'active')::int AS active_products,
+                        COUNT(*) FILTER (WHERE status = 'draft')::int AS draft_products
                  FROM public.products
                  WHERE company_id = $1 AND status <> 'archived'`)
     ]);
@@ -1055,8 +1055,8 @@ class ChatService {
       inventories,
       productStats: {
         totalProducts: productSummary[0]?.total_products || 0,
-        exportProducts: productSummary[0]?.export_products || 0,
-        domesticProducts: productSummary[0]?.domestic_products || 0
+        exportProducts: productSummary[0]?.active_products || 0,
+        domesticProducts: productSummary[0]?.draft_products || 0
       }
     });
   }
