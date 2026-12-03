@@ -327,12 +327,33 @@ class DomesticComplianceService {
                 }
 
                 const linkKey = `${product.id}::${matchedDocument.id}`;
-                const linkedRow = linksByProductAndDocument.get(linkKey) || null;
+                let linkedRow = linksByProductAndDocument.get(linkKey) || null;
                 const normalizedStatus = this._normalizeDocumentCode(matchedDocument.status);
                 const hasUploadedFile = Boolean(
                     String(matchedDocument.storage_key || '').trim() ||
                     String(linkedRow?.storage_key_snapshot || '').trim()
                 );
+
+                // Company-level domestic compliance filings (e.g. EIA, VN GHG/MRV, Local Compliance)
+                // that are already uploaded/approved with a stored file apply across all company SKUs.
+                // Auto-link them into product_compliance_documents so audit lineage stays complete
+                // without blocking publish when a SKU was created before or after the filing upload.
+                if (!linkedRow && DONE_DOCUMENT_STATUSES.has(normalizedStatus) && String(matchedDocument.storage_key || '').trim()) {
+                    await this.linkDocumentToProducts(client, {
+                        companyId,
+                        marketCode: domesticMarketCode,
+                        complianceDocumentId: matchedDocument.id,
+                        productIds: [product.id],
+                        userId: null,
+                        source: 'company_domestic_auto'
+                    });
+                    linkedRow = {
+                        product_id: product.id,
+                        compliance_document_id: matchedDocument.id,
+                        storage_key_snapshot: matchedDocument.storage_key
+                    };
+                    linksByProductAndDocument.set(linkKey, linkedRow);
+                }
 
                 if (!linkedRow) {
                     missingDocuments.push({

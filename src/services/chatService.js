@@ -6,6 +6,11 @@ const logger = require('../utils/logger');
 const { getCorrelationId } = require('../middleware/requestContext');
 const { buildProductHotspotSuggestions } = require('./chatService/productHotspotSuggestions');
 const { buildCompanyDataRecommendations } = require('./chatService/companyDataRecommendations');
+const {
+  summarizeCompanyChatData,
+  isCompanyDataQuestion,
+  generateGroundedCompanyChatAnswer
+} = require('./chatService/companyChatContext');
 
 const COMPANY_RAG_TIMEOUT_MS = 25000;
 
@@ -1008,6 +1013,47 @@ class ChatService {
     };
   }
 
+  async loadCompanyChatContext(companyId) {
+    const safeQuery = async (sql) => {
+      try {
+        return (await pool.query(sql, [companyId])).rows;
+      } catch (error) {
+        logger.warn({ err: error, companyId }, '[chat] company live chat context query failed');
+        return [];
+      }
+    };
+
+    const [companies, facilities, inventories, productSummary] = await Promise.all([
+      safeQuery('SELECT name FROM public.companies WHERE id = $1 LIMIT 1'),
+      safeQuery(`SELECT DISTINCT ON (facility_reference) facility_reference, name
+                 FROM public.industrial_facility_revisions
+                 WHERE company_id = $1
+                 ORDER BY facility_reference, revision DESC`),
+      safeQuery(`SELECT inventory_reference, revision, reporting_period_start, reporting_period_end,
+                        result_snapshot, activity_snapshot
+                 FROM public.corporate_ghg_inventory_revisions
+                 WHERE company_id = $1
+                 ORDER BY created_at DESC, revision DESC
+                 LIMIT 1`),
+      safeQuery(`SELECT COUNT(*)::int AS total_products,
+                        COUNT(*) FILTER (WHERE LOWER(COALESCE(market_type, '')) = 'export')::int AS export_products,
+                        COUNT(*) FILTER (WHERE LOWER(COALESCE(market_type, '')) <> 'export')::int AS domestic_products
+                 FROM public.products
+                 WHERE company_id = $1 AND status <> 'archived'`)
+    ]);
+
+    return summarizeCompanyChatData({
+      companyName: companies[0]?.name || null,
+      facilities,
+      latestInventory: inventories[0] || null,
+      productStats: {
+        totalProducts: productSummary[0]?.total_products || 0,
+        exportProducts: productSummary[0]?.export_products || 0,
+        domesticProducts: productSummary[0]?.domestic_products || 0
+      }
+    });
+  }
+
   async generateCompanyRecommendations(userId, companyId, requestedCompanyId, payload = {}) {
     await this.assertCompanyAccess(companyId, requestedCompanyId, payload.company_id);
 
@@ -1128,12 +1174,24 @@ class ChatService {
     const runtime = await this.resolveRuntimeConfigForCompany(userId, companyId);
     const dashboardChatConfig = runtime.config;
     const conversationalReply = resolveConversationalReply(content);
-    const ragResult = conversationalReply
-      ? {
-          answer: conversationalReply,
-          rag_response: { metadatas: [], intent: 'conversational' }
-        }
-      : await this.callRagQuery(dashboardChatConfig, content);
+    let ragResult;
+    if (conversationalReply) {
+      ragResult = {
+        answer: conversationalReply,
+        rag_response: { metadatas: [], intent: 'conversational' }
+      };
+    } else {
+      const companyChatContext = await this.loadCompanyChatContext(companyId);
+      if (isCompanyDataQuestion(content, companyChatContext)) {
+        const groundedAnswer = await generateGroundedCompanyChatAnswer(content, companyChatContext);
+        ragResult = {
+          answer: groundedAnswer,
+          rag_response: { metadatas: [], intent: 'company_live_data' }
+        };
+      } else {
+        ragResult = await this.callRagQuery(dashboardChatConfig, content);
+      }
+    }
     const client = await pool.connect();
     const analyticsEventIds = [];
 

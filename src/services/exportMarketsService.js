@@ -836,12 +836,31 @@ class ExportMarketsService {
             if (productIds.length > 0) {
                 await domesticComplianceService.linkDocumentToProducts(client, {
                     companyId,
-                    normalizedMarketCode,
+                    marketCode: normalizedMarketCode,
                     complianceDocumentId: result.rows[0].id,
                     productIds,
                     userId,
                     source: options.source || 'manual'
                 });
+            } else {
+                const domesticMarketCode = await domesticComplianceService.resolveCompanyDomesticMarketCode(client, companyId);
+                if (normalizedMarketCode === domesticMarketCode && result.rows[0]?.storage_key) {
+                    const companyProductsResult = await client.query(
+                        'SELECT id FROM products WHERE company_id = $1',
+                        [companyId]
+                    );
+                    const allProductIds = companyProductsResult.rows.map((row) => row.id);
+                    if (allProductIds.length > 0) {
+                        await domesticComplianceService.linkDocumentToProducts(client, {
+                            companyId,
+                            marketCode: normalizedMarketCode,
+                            complianceDocumentId: result.rows[0].id,
+                            productIds: allProductIds,
+                            userId,
+                            source: 'company_domestic_auto'
+                        });
+                    }
+                }
             }
 
             await this._recalculateMarketScore(client, market.id, companyId, normalizedMarketCode);
@@ -932,7 +951,7 @@ class ExportMarketsService {
 
                     await domesticComplianceService.linkDocumentToProducts(client, {
                         companyId,
-                        normalizedMarketCode,
+                        marketCode: normalizedMarketCode,
                         complianceDocumentId: document.id,
                         productIds: [productId],
                         userId,

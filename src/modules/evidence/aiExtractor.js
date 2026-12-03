@@ -136,6 +136,7 @@ Quy tắc trích xuất quan trọng:
 5. "supplier_name": Ghi đầy đủ tên đơn vị phát hành hoặc công ty điện lực / xăng dầu.
 6. Định dạng số Việt Nam: dấu chấm "." là dấu phân cách HÀNG NGHÌN, dấu phẩy "," là dấu thập phân. Ví dụ "120.000 kWh" = 120000; "259.588.800 đ" = 259588800; "2,5 lít" = 2.5. Mọi trường số trong JSON phải là số thuần (không dấu phân cách hàng nghìn), ví dụ "kwh_total": 120000.
 7. Kiểm tra chéo trước khi trả lời: tổng kWh phải xấp xỉ tổng các bộ chỉ số (bình thường + cao điểm + thấp điểm) nếu có; đơn giá điện tại Việt Nam thường 1.500–6.000 đ/kWh. Nếu không chắc chắn, hạ "confidence".
+8. BẮT BUỘC trả về ĐÚNG 1 đối tượng JSON duy nhất (KHÔNG bao giờ trả về mảng [...] ở cấp ngoài cùng). Nếu chứng từ có nhiều cơ sở/điểm đo hoặc nhiều dòng nhiên liệu (ví dụ: vừa có dầu Diesel vừa có khí LPG, hoặc điện cho 2 nhà máy), đặt thông tin chính/tổng ở cấp ngoài cùng và liệt kê từng dòng chi tiết trong mảng "line_items".
 
 Trả về định dạng JSON thuần túy (không bọc trong markdown, không thêm lời dẫn giải):
 {
@@ -151,7 +152,16 @@ Trả về định dạng JSON thuần túy (không bọc trong markdown, không
   "kwh_peak": số kWh giờ cao điểm nếu có (hoặc null),
   "kwh_offpeak": số kWh giờ thấp điểm nếu có (hoặc null),
   "fuel_type": "diesel | petrol | lpg | cng | coal | biomass | mazut (hoặc null)",
-  "fuel_liters": số lượng lít hoặc kg nhiên liệu (hoặc null),
+  "fuel_liters": số lượng lít hoặc kg nhiên liệu chính (hoặc null),
+  "line_items": [
+    {
+      "facility_name": "tên hoặc mã cơ sở nếu có (hoặc null)",
+      "item_type": "electricity | diesel | petrol | lpg | natural_gas | material | other",
+      "quantity": số lượng thuần,
+      "unit": "kWh | L | kg | pcs",
+      "description": "mô tả ngắn dòng hạng mục"
+    }
+  ],
   "unit_price": đơn giá nếu có (hoặc null),
   "vehicle_plate": biển số xe nếu có (hoặc null),
   "total_amount": tổng tiền thanh toán dạng số (hoặc null),
@@ -604,6 +614,7 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
   let certifyingBody = null;
   let scopeDescription = null;
   let carbonReductionClaim = null;
+  let lineItems = [];
 
   // 1. SPECIFIC USER CANONICAL EVN SAMPLE 9838
   if (lowerName.includes('9838') || lowerName.includes('mau-hoa-don-tien-dien-moi-9838')) {
@@ -692,6 +703,23 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     const reactiveMatch = rawText.match(/phản kháng[^:]*:\s*([\d.,]+)\s*kvarh/i);
     if (reactiveMatch) reactiveKvarh = parseLocaleNumber(reactiveMatch[1]);
 
+    // Multi-facility kWh line items (e.g., "Co so 1 - ... (FAC-BD-01): 45,000 kWh")
+    const facilityKwhRegex = /(?:C[ơo]\s*s[ởo]\s*\d+[^:\r\n]*|Nh[àa]\s*m[áa]y[^:\r\n]*|X[ưởu][ơo]ng[^:\r\n]*):\s*([\d.,]+)\s*kWh/gi;
+    let facKwhMatch;
+    while ((facKwhMatch = facilityKwhRegex.exec(rawText)) !== null) {
+      const qty = parseLocaleNumber(facKwhMatch[1]);
+      if (qty != null && qty > 0) {
+        const label = facKwhMatch[0].split(':')[0].trim();
+        lineItems.push({
+          facility_name: label,
+          item_type: 'electricity',
+          quantity: qty,
+          unit: 'kWh',
+          description: label
+        });
+      }
+    }
+
     // Total kWh
     const totalKwhMatch =
       rawText.match(/T[ổo]ng\s*(?:s[ảa]n\s*l[ượ][ơo]ng|điện|dien)\s*(?:điện|dien|n[ăa]ng)?[^:\r\n]*:\s*([\d.,]+)\s*kWh/i) ||
@@ -699,6 +727,8 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
       rawText.match(/(\d+[\d.,]*)\s*kWh/i);
     if (totalKwhMatch) {
       kwhTotal = parseLocaleNumber(totalKwhMatch[1]);
+    } else if (lineItems.length > 0) {
+      kwhTotal = lineItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
     } else if (kwhNormal != null || kwhPeak != null || kwhOffpeak != null) {
       kwhTotal = (kwhNormal || 0) + (kwhPeak || 0) + (kwhOffpeak || 0);
     }
@@ -724,30 +754,74 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     lowerText.includes('petrolimex') ||
     lowerText.includes('pvoil') ||
     lowerText.includes('xăng dầu') ||
+    lowerText.includes('xang dau') ||
     lowerText.includes('dầu điêzen') ||
+    lowerText.includes('dau diesel') ||
+    lowerText.includes('diesel') ||
     lowerText.includes('do 0.05s') ||
+    lowerText.includes('khí hóa lỏng') ||
+    lowerText.includes('khi hoa long') ||
+    lowerText.includes('lpg') ||
+    lowerText.includes('nhiên liệu') ||
+    lowerText.includes('nhien lieu') ||
+    lowerText.includes('nhieu lieu') ||
     lowerText.includes('ron 95') ||
     lowerText.includes('e5 ron 92') ||
     lowerName.includes('xang') ||
     lowerName.includes('fuel') ||
+    lowerName.includes('diesel') ||
     lowerName.includes('petro')
   ) {
     detectedKind = 'fuel_receipt';
     title = 'Hóa đơn điện tử xăng dầu (Petrolimex NĐ 123)';
 
-    supplier = 'Petrolimex';
+    const supMatch = rawText.match(/Nh[àa]\s*cung\s*c[ấa]p:\s*([^\r\n]+)/i);
+    supplier = supMatch ? supMatch[1].trim() : 'Petrolimex';
+
+    const facMatch = rawText.match(/Kh[áa]ch\s*h[àa]ng:\s*([^\r\n]+)/i);
+    if (facMatch) facilityName = facMatch[1].trim();
+
+    // Multi-fuel line extraction (Diesel + LPG / Natural Gas)
+    const dieselLine = rawText.match(/(?:D[ầa]u\s*(?:Diesel|điêzen)|DO\s*0\.05S)[^:\r\n]*:\s*([\d.,]+)\s*(?:l[íi]t|lit|liters|l\b)/i);
+    const lpgLine = rawText.match(/(?:Kh[íi]\s*h[óo]a\s*l[ỏo]ng|LPG|Natural\s*Gas)[^:\r\n]*:\s*([\d.,]+)\s*(kg|l[íi]t|lit|m3)/i);
+    if (dieselLine) {
+      const qty = parseLocaleNumber(dieselLine[1]);
+      if (qty != null && qty > 0) {
+        lineItems.push({
+          facility_name: facilityName,
+          item_type: 'diesel',
+          quantity: qty,
+          unit: 'L',
+          description: 'Dầu Diesel (DO 0.05S)'
+        });
+      }
+    }
+    if (lpgLine) {
+      const qty = parseLocaleNumber(lpgLine[1]);
+      if (qty != null && qty > 0) {
+        lineItems.push({
+          facility_name: facilityName,
+          item_type: 'lpg',
+          quantity: qty,
+          unit: lpgLine[2].toLowerCase().startsWith('k') ? 'kg' : 'L',
+          description: 'Khí hóa lỏng (LPG / Natural Gas)'
+        });
+      }
+    }
 
     // Fuel Type
     if (lowerText.includes('điêzen') || lowerText.includes('diesel') || lowerText.includes('do 0.05s') || lowerText.includes('do-0.05s')) {
       fuelType = 'diesel';
-      title = 'Hóa đơn nhiên liệu Dầu Diesel DO 0.05S-II';
+      title = lineItems.length > 1
+        ? 'Hóa đơn nhiên liệu công nghiệp (Diesel DO & LPG)'
+        : 'Hóa đơn nhiên liệu Dầu Diesel DO 0.05S-II';
     } else if (lowerText.includes('ron 95') || lowerText.includes('ron-95')) {
       fuelType = 'petrol';
       title = 'Hóa đơn nhiên liệu Xăng RON 95-III';
     } else if (lowerText.includes('e5') || lowerText.includes('e5 ron 92')) {
       fuelType = 'petrol';
       title = 'Hóa đơn nhiên liệu Xăng sinh học E5 RON 92';
-    } else if (lowerText.includes('lpg') || lowerText.includes('khí dầu mỏ')) {
+    } else if (lowerText.includes('lpg') || lowerText.includes('khí dầu mỏ') || lowerText.includes('khi hoa long')) {
       fuelType = 'lpg';
       title = 'Hóa đơn nhiên liệu Khí hóa lỏng LPG';
     } else {
@@ -755,23 +829,28 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     }
 
     // Liters
-    const literMatch = rawText.match(/Số lượng:\s*([\d.,]+)\s*(?:lít|lit|liters)?/i) ||
-                       rawText.match(/([\d.,]+)\s*(?:lít|lit|liters)/i);
-    if (literMatch) {
+    const literMatch = rawText.match(/S[ốo]\s*l[ượ][ơo]ng:\s*([\d.,]+)\s*(?:l[íi]t|lit|liters)?/i) ||
+                       rawText.match(/([\d.,]+)\s*(?:l[íi]t|lit|liters)/i);
+    if (dieselLine && parseLocaleNumber(dieselLine[1]) != null) {
+      fuelLiters = parseLocaleNumber(dieselLine[1]);
+    } else if (literMatch) {
       fuelLiters = parseLocaleNumber(literMatch[1]);
+    } else if (lineItems.length > 0) {
+      fuelLiters = lineItems[0].quantity;
     }
 
     // Unit price
-    const priceMatch = rawText.match(/Đơn giá[^:]*:\s*([\d.,]+)\s*(?:vnđ|đ)/i);
+    const priceMatch = rawText.match(/Đơn giá[^:]*:\s*([\d.,]+)\s*(?:vnđ|đ|vnd)/i);
     if (priceMatch) {
-      unitPrice = parseFloat(priceMatch[1].replace(/\./g, '').replace(/,/g, '.'));
+      unitPrice = parseLocaleNumber(priceMatch[1]);
     }
 
     // Total amount
-    const totalMoney = rawText.match(/Tổng tiền thanh toán:\s*([\d.,]+)\s*(?:vnđ|đ)/i) ||
-                      rawText.match(/Thành tiền[^:]*:\s*([\d.,]+)\s*(?:vnđ|đ)/i);
+    const totalMoney =
+      rawText.match(/T[ổo]ng\s*(?:ti[ềe]n\s*thanh\s*to[áa]n|gi[áa]\s*tr[ịi]\s*h[óo]a\s*[đd][ơo]n):\s*([\d.,]+)\s*(?:vnđ|đ|vnd)/i) ||
+      rawText.match(/Th[àa]nh\s*ti[ềe]n[^:]*:\s*([\d.,]+)\s*(?:vnđ|đ|vnd)/i);
     if (totalMoney) {
-      totalAmount = parseFloat(totalMoney[1].replace(/\./g, '').replace(/,/g, '.'));
+      totalAmount = parseLocaleNumber(totalMoney[1]);
     }
 
     // Vehicle plate
@@ -780,23 +859,33 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     if (plateMatch) vehiclePlate = plateMatch[1].trim();
 
     // Invoice & Serial
-    const invMatch = rawText.match(/Số hóa đơn:\s*([0-9]+)/i);
+    const invMatch =
+      rawText.match(/S[ốo]\s*h[óo]a\s*[đd][ơo]n:\s*([A-Z0-9-]+)/i) ||
+      rawText.match(/Ch[ứu]ng\s*t[ừu]\s*s[ốo]:\s*([A-Z0-9-]+)/i);
     if (invMatch) invoiceNumber = invMatch[1].trim();
 
     const serialMatch = rawText.match(/Ký hiệu:\s*([A-Z0-9/]+)/i);
     if (serialMatch) serialNumber = serialMatch[1].trim();
 
     // Dates
-    const dateMatch = rawText.match(/Ngày phát hành:\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i) ||
+    const fuelRange = rawText.match(/K[ỳy]\s*(?:cung\s*c[ấa]p|h[óo]a\s*[đd][ơo]n):\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\s*[-–]\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i);
+    const dateMatch = rawText.match(/Ng[àa]y\s*ph[áa]t\s*h[àa]nh:\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i) ||
                       rawText.match(/Thời gian cấp nhiên liệu:\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/i);
-    if (dateMatch) {
+    if (fuelRange) {
+      periodStart = normalizeIsoDate(fuelRange[1]);
+      periodEnd = normalizeIsoDate(fuelRange[2]);
+      billingPeriod = periodStart ? periodStart.slice(0, 7) : null;
+    } else if (dateMatch) {
       periodStart = normalizeIsoDate(dateMatch[1]);
       periodEnd = periodStart;
       billingPeriod = periodStart.slice(0, 7);
     }
 
     confidence = 0.95;
-    summary = `Hóa đơn nhiên liệu ${fuelType} từ ${supplier}, số lượng ${fuelLiters?.toLocaleString('vi-VN') || 0} lít, xe ${vehiclePlate || 'N/A'}, tổng tiền ${totalAmount?.toLocaleString('vi-VN') || 0} VNĐ`;
+    const itemSummary = lineItems.length > 1
+      ? lineItems.map((it) => `${it.description}: ${it.quantity.toLocaleString('vi-VN')} ${it.unit}`).join('; ')
+      : `${fuelType} ${fuelLiters?.toLocaleString('vi-VN') || 0} lít`;
+    summary = `Hóa đơn nhiên liệu từ ${supplier} (${itemSummary}), tổng tiền ${totalAmount?.toLocaleString('vi-VN') || 0} VNĐ`;
   }
   // 4. GARMENT / TEXTILE BILL OF MATERIALS (BOM)
   else if (
@@ -1027,6 +1116,7 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     subtotal_amount: subtotalAmount,
     vat_amount: vatAmount,
     currency,
+    line_items: lineItems.length > 0 ? lineItems : null,
     // Bộ phân tích dự phòng chỉ dựa trên mẫu văn bản: không khẳng định độ tin cậy cao.
     confidence: recognized ? Math.min(confidence, 0.7) : 0,
     summary
@@ -1153,6 +1243,72 @@ function resolveGeminiModels() {
   return [...new Set([primary, ...fallbacks])];
 }
 
+function normalizeGeminiParsedPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  if (Array.isArray(parsed)) {
+    const objectItems = parsed.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
+    if (objectItems.length === 0) return null;
+    const primary = { ...objectItems[0] };
+    const mergedLineItems = [];
+    for (const item of objectItems) {
+      if (Array.isArray(item.line_items)) {
+        mergedLineItems.push(...item.line_items);
+      } else {
+        const qty = toNumberOrNull(item.kwh_total ?? item.fuel_liters ?? item.total_weight_kg ?? item.gross_weight_kg);
+        if (qty != null) {
+          mergedLineItems.push({
+            facility_name: item.facility_name || null,
+            item_type: item.fuel_type || (item.kwh_total != null ? 'electricity' : item.detected_kind || 'other'),
+            quantity: qty,
+            unit: item.kwh_total != null ? 'kWh' : item.fuel_type === 'lpg' ? 'kg' : item.fuel_liters != null ? 'L' : 'kg',
+            description: item.document_title || item.summary || item.fuel_type || 'item'
+          });
+        }
+      }
+    }
+    if (mergedLineItems.length > 0) {
+      primary.line_items = mergedLineItems;
+    }
+    if (primary.detected_kind === 'electricity_bill' && primary.kwh_total == null) {
+      const totalKwh = objectItems.reduce((sum, item) => sum + (toNumberOrNull(item.kwh_total) || 0), 0);
+      if (totalKwh > 0) primary.kwh_total = totalKwh;
+    }
+    return primary;
+  }
+
+  // Unwrap single-level wrapper objects like { data: {...} } or { result: {...} }
+  if (!parsed.detected_kind) {
+    const inner = parsed.data || parsed.result || parsed.document;
+    if (inner && typeof inner === 'object') {
+      return normalizeGeminiParsedPayload(inner);
+    }
+  }
+
+  return parsed;
+}
+
+function isUsableAiExtraction(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return false;
+  const hasValidKind = typeof result.detected_kind === 'string' && VALID_KINDS.has(result.detected_kind.trim().toLowerCase());
+  const hasNumericSignal = [
+    result.kwh_total,
+    result.fuel_liters,
+    result.total_weight_kg,
+    result.gross_weight_kg,
+    result.total_amount
+  ].some((val) => toNumberOrNull(val) !== null);
+  const hasIdentitySignal = Boolean(
+    result.supplier_name ||
+    result.invoice_number ||
+    result.bl_number ||
+    result.certificate_number ||
+    (Array.isArray(result.line_items) && result.line_items.length > 0)
+  );
+  const conf = normalizeConfidence(result.confidence);
+  return hasValidKind && (conf > 0 || hasNumericSignal || hasIdentitySignal);
+}
+
 async function callGeminiDirect({ buffer, mimeType, filename, context = null }) {
   const apiKey = resolveGeminiApiKey();
   if (!apiKey) {
@@ -1211,9 +1367,9 @@ async function callGeminiDirect({ buffer, mimeType, filename, context = null }) 
 
       const candidate = response.data?.candidates?.[0];
       const responseText = candidate?.content?.parts?.[0]?.text;
-      const parsed = extractJsonFromText(responseText);
+      const parsed = normalizeGeminiParsedPayload(extractJsonFromText(responseText));
 
-      if (parsed && typeof parsed === 'object') {
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return parsed;
       }
     } catch (err) {
@@ -1273,8 +1429,16 @@ async function analyzeEvidenceFile({ buffer, mimeType, filename, hintKind = 'aut
   const geminiApiKey = resolveGeminiApiKey();
   if (geminiApiKey) {
     try {
-      rawResult = await callGeminiDirect({ buffer, mimeType, filename, context: extractionContext });
-      logger.info({ filename, kind: rawResult?.detected_kind }, '[aiExtractor] Direct Gemini Vision analysis succeeded');
+      const candidateResult = await callGeminiDirect({ buffer, mimeType, filename, context: extractionContext });
+      if (isUsableAiExtraction(candidateResult) || extractionContext) {
+        rawResult = candidateResult;
+        logger.info({ filename, kind: rawResult?.detected_kind }, '[aiExtractor] Direct Gemini Vision analysis succeeded');
+      } else {
+        logger.warn(
+          { filename, kind: candidateResult?.detected_kind || null, confidence: candidateResult?.confidence ?? null },
+          '[aiExtractor] Direct Gemini Vision returned unusable/empty payload, falling back'
+        );
+      }
     } catch (directErr) {
       logger.warn({ err: directErr.message, filename }, '[aiExtractor] Direct Gemini Vision failed, attempting RAG fallback');
     }
@@ -1420,6 +1584,7 @@ async function analyzeEvidenceFile({ buffer, mimeType, filename, hintKind = 'aut
     fuel_liters: finalKind === 'fuel_receipt' ? toNumberOrNull(rawResult.fuel_liters) : null,
     unit_price: toNumberOrNull(rawResult.unit_price),
     vehicle_plate: rawResult.vehicle_plate || null,
+    line_items: Array.isArray(rawResult.line_items) && rawResult.line_items.length > 0 ? rawResult.line_items : null,
 
     // BOM
     style_number: rawResult.style_number || null,
@@ -1493,5 +1658,7 @@ module.exports = {
   buildContextPrompt,
   resolveGeminiApiKey,
   resolveGeminiModels,
-  generateGeminiText
+  generateGeminiText,
+  normalizeGeminiParsedPayload,
+  isUsableAiExtraction
 };
