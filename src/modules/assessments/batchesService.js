@@ -704,9 +704,29 @@ class BatchesService {
   }
 
   /**
+   * Resolve an optional publish/reporting timestamp from batchPeriod (YYYY-MM) or publishedAt.
+   */
+  _resolvePublishedAtOverride(options = {}) {
+    if (!options || typeof options !== 'object') return null;
+    const rawPublishedAt = typeof options.publishedAt === 'string' ? options.publishedAt.trim() : '';
+    if (rawPublishedAt) {
+      const parsed = new Date(rawPublishedAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toISOString();
+      }
+    }
+    const rawPeriod = typeof options.batchPeriod === 'string' ? options.batchPeriod.trim() : '';
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(rawPeriod)) {
+      return `${rawPeriod}-15T00:00:00.000Z`;
+    }
+    return null;
+  }
+
+  /**
    * Publish batch (and optionally create shipment)
    */
-  async publishBatch(batchId, companyId, userId) {
+  async publishBatch(batchId, companyId, userId, options = {}) {
+    const publishedAtOverride = this._resolvePublishedAtOverride(options);
     const client = await this.database.connect();
 
     try {
@@ -970,14 +990,14 @@ class BatchesService {
         UPDATE product_batches
         SET
           status = 'published',
-          published_at = now(),
+          published_at = COALESCE($3::timestamptz, now()),
           updated_at = now(),
           shipment_id = $2
         WHERE id = $1
         RETURNING id, status, published_at, updated_at, shipment_id
       `;
 
-      const result = await client.query(updateQuery, [batchId, shipmentId]);
+      const result = await client.query(updateQuery, [batchId, shipmentId, publishedAtOverride]);
 
       // Transition included draft products to active (published in product_status enum)
       if (productIds.length > 0) {

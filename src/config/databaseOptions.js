@@ -21,7 +21,7 @@ function buildDatabasePoolConfig(env = process.env) {
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     application_name: env.DB_APPLICATION_NAME || 'weavecarbon-api',
-    max: readBoundedInteger(env, 'DB_POOL_MAX', isProduction ? 10 : 20, 1, 100),
+    max: readBoundedInteger(env, 'DB_POOL_MAX', isProduction ? 20 : 20, 1, 100),
     idleTimeoutMillis: readBoundedInteger(env, 'DB_IDLE_TIMEOUT_MS', 30000, 1000, 300000),
     connectionTimeoutMillis: readBoundedInteger(env, 'DB_CONNECT_TIMEOUT_MS', 5000, 500, 60000),
     statement_timeout: readBoundedInteger(env, 'DB_STATEMENT_TIMEOUT_MS', 15000, 1000, 300000),

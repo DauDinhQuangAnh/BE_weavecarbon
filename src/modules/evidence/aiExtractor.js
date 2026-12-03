@@ -3,6 +3,14 @@ const axios = require('axios');
 const chatService = require('../shared/rag');
 const logger = require('../shared/logger');
 const { VN_GRID_EMISSION_FACTOR } = require('../shared/emissionFactors');
+const { createConcurrencyLimiter } = require('../shared/concurrencyLimiter');
+
+const aiExtractionLimiter = createConcurrencyLimiter({
+  name: 'ai-extraction',
+  maxConcurrent: 6,
+  maxQueue: 24,
+  queueTimeoutMs: 45000
+});
 
 const VALID_KINDS = new Set([
   'electricity_bill',
@@ -1458,7 +1466,11 @@ async function generateGeminiText(prompt, { timeoutMs = 30000, temperature = 0.3
  * Main entrypoint: Analyzes an uploaded evidence file.
  * Pipeline: Gemini Vision -> RAG Endpoint -> High-Intelligence Deep Semantic Parser.
  */
-async function analyzeEvidenceFile({ buffer, mimeType, filename, hintKind = 'auto', context = null }) {
+async function analyzeEvidenceFile(params) {
+  return aiExtractionLimiter.run(() => analyzeEvidenceFileInternal(params));
+}
+
+async function analyzeEvidenceFileInternal({ buffer, mimeType, filename, hintKind = 'auto', context = null }) {
   let rawResult = null;
   let source = 'gemini-vision';
   const extractionContext = context && Array.isArray(context.expectedFields) ? context : null;

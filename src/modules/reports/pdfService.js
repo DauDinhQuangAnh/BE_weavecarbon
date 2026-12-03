@@ -1,6 +1,14 @@
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const pool = require('../shared/database');
+const { createConcurrencyLimiter } = require('../shared/concurrencyLimiter');
+
+const pdfGenerationLimiter = createConcurrencyLimiter({
+  name: 'pdf-generation',
+  maxConcurrent: 8,
+  maxQueue: 32,
+  queueTimeoutMs: 30000
+});
 
 const BRAND = '#1a7a4a';
 const BRAND_LIGHT = '#e8f5ee';
@@ -585,27 +593,29 @@ const GENERATORS = {
  * Returns { buffer: Buffer, recordCount: number }
  */
 async function generatePdf(reportType, companyId, database = pool) {
-  const generator = GENERATORS[reportType];
-  if (!generator) throw new Error(`Unknown PDF report type: ${reportType}`);
+  return pdfGenerationLimiter.run(async () => {
+    const generator = GENERATORS[reportType];
+    if (!generator) throw new Error(`Unknown PDF report type: ${reportType}`);
 
-  const doc = new PDFDocument({ size: 'A4', margin: 40, autoFirstPage: true });
-  doc.registerFont(FONT, FONT_REGULAR_PATH);
-  doc.registerFont(FONT_B, FONT_BOLD_PATH);
-  doc.font(FONT);
-  const chunks = [];
+    const doc = new PDFDocument({ size: 'A4', margin: 40, autoFirstPage: true });
+    doc.registerFont(FONT, FONT_REGULAR_PATH);
+    doc.registerFont(FONT_B, FONT_BOLD_PATH);
+    doc.font(FONT);
+    const chunks = [];
 
-  doc.on('data', chunk => chunks.push(chunk));
+    doc.on('data', chunk => chunks.push(chunk));
 
-  const endPromise = new Promise((resolve, reject) => {
-    doc.on('end', resolve);
-    doc.on('error', reject);
+    const endPromise = new Promise((resolve, reject) => {
+      doc.on('end', resolve);
+      doc.on('error', reject);
+    });
+
+    const recordCount = await generator(doc, companyId, database);
+    doc.end();
+    await endPromise;
+
+    return { buffer: Buffer.concat(chunks), recordCount: recordCount || 0 };
   });
-
-  const recordCount = await generator(doc, companyId, database);
-  doc.end();
-  await endPromise;
-
-  return { buffer: Buffer.concat(chunks), recordCount: recordCount || 0 };
 }
 
 const createPdfReportService = ({ database = pool } = {}) => ({

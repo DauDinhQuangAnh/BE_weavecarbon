@@ -273,7 +273,12 @@ router.patch(
     }
 
     try {
-      const result = await batchesService.publishBatch(req.params.id, companyId, req.userId);
+      const result = await batchesService.publishBatch(
+        req.params.id,
+        companyId,
+        req.userId,
+        req.body || {}
+      );
 
       return sendSuccess(res, {
         data: result

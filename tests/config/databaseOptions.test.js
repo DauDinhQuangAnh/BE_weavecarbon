@@ -7,7 +7,7 @@ const {
 describe('database pool limits and timeouts', () => {
   test('uses bounded production defaults', () => {
     expect(buildDatabasePoolConfig({ NODE_ENV: 'production' })).toMatchObject({
-      max: 10,
+      max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
       statement_timeout: 15000,

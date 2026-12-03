@@ -205,7 +205,17 @@ const deleteBatchItemValidation = [
 const publishBatchValidation = [
   param('id')
     .notEmpty()
-    .withMessage('Batch ID is required')
+    .withMessage('Batch ID is required'),
+
+  body('batchPeriod')
+    .optional({ nullable: true })
+    .matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .withMessage('batchPeriod must be YYYY-MM'),
+
+  body('publishedAt')
+    .optional({ nullable: true })
+    .isISO8601()
+    .withMessage('publishedAt must be a valid ISO-8601 date')
 ];
 
 module.exports = {
