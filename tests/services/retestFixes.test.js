@@ -12,6 +12,11 @@ const {
 const domesticComplianceService = require('../../src/services/domesticComplianceService');
 
 jest.mock('axios');
+jest.mock('../../src/config/database', () => ({
+  query: jest.fn(),
+  connect: jest.fn(),
+  end: jest.fn()
+}));
 
 describe('Retest fixes: AI Extractor, Domestic Compliance auto-link, and Weavey live context', () => {
   beforeEach(() => {
