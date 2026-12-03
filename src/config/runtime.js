@@ -5,6 +5,20 @@ const readPositiveInteger = (name, fallback) => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
 
+const resolveTrustProxySetting = (rawValue = process.env.TRUST_PROXY_HOPS) => {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return 1;
+  }
+
+  const normalized = String(rawValue).trim().toLowerCase();
+  if (normalized === '0' || normalized === 'false' || normalized === 'off') {
+    return false;
+  }
+
+  const hops = Number.parseInt(normalized, 10);
+  return Number.isInteger(hops) && hops > 0 ? hops : 1;
+};
+
 const READ_CACHE_TTL_MS = readPositiveInteger('READ_CACHE_TTL_MS', 30000);
 
 module.exports = {
@@ -18,6 +32,8 @@ module.exports = {
   READ_CACHE_TTL_MS,
   SHUTDOWN_GRACE_MS: readPositiveInteger('SHUTDOWN_GRACE_MS', 30000),
   SLOW_REQUEST_MS: readPositiveInteger('SLOW_REQUEST_MS', 500),
+  TRUST_PROXY: resolveTrustProxySetting(),
+  resolveTrustProxySetting,
   EMISSION_FACTORS_CACHE_TTL_MS: readPositiveInteger(
     'EMISSION_FACTORS_CACHE_TTL_MS',
     Math.max(READ_CACHE_TTL_MS, 5 * 60 * 1000)

@@ -5,7 +5,7 @@ const swaggerUi = require('swagger-ui-express');
 require('dotenv').config();
 
 const { bootstrapApplication } = require('./bootstrap/appBootstrap');
-const { SLOW_REQUEST_MS } = require('./config/runtime');
+const { SLOW_REQUEST_MS, TRUST_PROXY } = require('./config/runtime');
 const { resolveAllowedFrontendOrigins, normalizeOrigin } = require('./config/urls');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 const { requestContext } = require('./middleware/requestContext');
@@ -123,6 +123,7 @@ function skipCompactAiAccessLog(req) {
 }
 
 app.disable('x-powered-by');
+app.set('trust proxy', TRUST_PROXY);
 app.use(helmet());
 app.use(requestContext);
 app.use(cors(createCorsOptions(allowedOrigins)));
