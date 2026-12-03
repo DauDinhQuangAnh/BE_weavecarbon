@@ -23,7 +23,7 @@ const { getCapabilityRegistry } = require('./services/industrialCoreControls');
 const app = express();
 const PORT = process.env.PORT || 4000;
 const allowedOrigins = resolveAllowedFrontendOrigins();
-const API_JSON_LIMIT = process.env.API_JSON_LIMIT || '1mb';
+const API_JSON_LIMIT = process.env.API_JSON_LIMIT || '5mb';
 
 function createCorsOptions(frontendOrigins) {
   return {

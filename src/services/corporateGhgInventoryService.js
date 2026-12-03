@@ -63,13 +63,202 @@ class CorporateGhgInventoryService {
     return [...electricityRows, ...fuelRows];
   }
 
+  _resolveIndustrialActivityMapping(row, normalized) {
+    const typeKey = text(row.activity_type).toLowerCase();
+    const unitKey = text(row.canonical_unit).toLowerCase();
+    const raw = row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : {};
+    const customFactor = Number(raw.emissionFactor ?? raw.emission_factor ?? raw.factorValue ?? raw.factor_value);
+    const gwpBasis = text(raw.gwpBasis || normalized.scope2Accounting.gwpBasis || 'AR6');
+
+    if (typeKey.includes('electric') || typeKey.includes('grid') || unitKey === 'kwh') {
+      const factor = Number.isFinite(customFactor) && customFactor > 0 ? customFactor : 0.6592;
+      return {
+        scope: 'scope2',
+        category: 'purchased_electricity',
+        accountingMethod: 'location_based',
+        emissionFactor: factor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'kWh'}`,
+        factorSource: text(raw.factorSource || 'EVN / MoNRE Vietnam Grid'),
+        factorVersion: text(raw.factorVersion || normalized.scope2Accounting.locationBasedFactorVersion || '2023'),
+        gwpBasis
+      };
+    }
+    if (typeKey.includes('diesel') || typeKey.includes('do')) {
+      const factor = Number.isFinite(customFactor) && customFactor > 0 ? customFactor : 2.6865;
+      return {
+        scope: 'scope1',
+        category: 'stationary_combustion',
+        accountingMethod: 'location_based',
+        emissionFactor: factor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'L'}`,
+        factorSource: text(raw.factorSource || 'IPCC 2006 / DEFRA 2024'),
+        factorVersion: text(raw.factorVersion || '2024'),
+        gwpBasis
+      };
+    }
+    if (typeKey.includes('lpg') || typeKey.includes('propane')) {
+      const defaultFactor = unitKey === 'l' || unitKey === 'liter' || unitKey === 'litre' ? 1.555 : 2.939;
+      const factor = Number.isFinite(customFactor) && customFactor > 0 ? customFactor : defaultFactor;
+      return {
+        scope: 'scope1',
+        category: 'stationary_combustion',
+        accountingMethod: 'location_based',
+        emissionFactor: factor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'kg'}`,
+        factorSource: text(raw.factorSource || 'DEFRA 2024'),
+        factorVersion: text(raw.factorVersion || '2024'),
+        gwpBasis
+      };
+    }
+    if (typeKey.includes('natural_gas') || typeKey.includes('gas')) {
+      const factor = Number.isFinite(customFactor) && customFactor > 0 ? customFactor : 2.02;
+      return {
+        scope: 'scope1',
+        category: 'stationary_combustion',
+        accountingMethod: 'location_based',
+        emissionFactor: factor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'm3'}`,
+        factorSource: text(raw.factorSource || 'DEFRA 2024'),
+        factorVersion: text(raw.factorVersion || '2024'),
+        gwpBasis
+      };
+    }
+    if (typeKey.includes('coal') || typeKey.includes('fuel')) {
+      const factor = Number.isFinite(customFactor) && customFactor > 0 ? customFactor : 2.42;
+      return {
+        scope: 'scope1',
+        category: 'stationary_combustion',
+        accountingMethod: 'location_based',
+        emissionFactor: factor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'kg'}`,
+        factorSource: text(raw.factorSource || 'IPCC 2006'),
+        factorVersion: text(raw.factorVersion || '2006'),
+        gwpBasis
+      };
+    }
+    if (
+      typeKey.includes('cotton') || typeKey.includes('yarn') || typeKey.includes('fabric') ||
+      typeKey.includes('textile') || typeKey.includes('material') || typeKey.includes('polyester')
+    ) {
+      const factor = Number.isFinite(customFactor) && customFactor > 0 ? customFactor : 2.2;
+      return {
+        scope: 'scope3',
+        category: 'purchased_goods_and_services',
+        accountingMethod: 'location_based',
+        emissionFactor: factor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'kg'}`,
+        factorSource: text(raw.factorSource || 'Higg MSI / Ecoinvent v3.10'),
+        factorVersion: text(raw.factorVersion || '3.10'),
+        gwpBasis
+      };
+    }
+    if (Number.isFinite(customFactor) && customFactor > 0) {
+      const explicitScope = ['scope1', 'scope2', 'scope3'].includes(text(raw.scope).toLowerCase())
+        ? text(raw.scope).toLowerCase()
+        : 'scope3';
+      return {
+        scope: explicitScope,
+        category: text(raw.category || typeKey || 'other_activity'),
+        accountingMethod: 'location_based',
+        emissionFactor: customFactor,
+        factorUnit: `kg CO2e/${row.canonical_unit || 'unit'}`,
+        factorSource: text(raw.factorSource || 'Company activity factor'),
+        factorVersion: text(raw.factorVersion || '1.0'),
+        gwpBasis
+      };
+    }
+    return null;
+  }
+
+  async _loadApprovedIndustrialActivities(companyId, normalized) {
+    if (!normalized.reportingPeriodStart || !normalized.reportingPeriodEnd) return [];
+    const result = await this.database.query(
+      `SELECT activity.id, activity.activity_reference, activity.activity_type,
+              activity.period_start, activity.period_end, activity.quantity,
+              activity.canonical_unit, activity.raw_payload,
+              facility.facility_reference,
+              COALESCE((SELECT array_agg(link.evidence_document_id::text ORDER BY link.evidence_document_id)
+                        FROM industrial_activity_evidence link
+                        WHERE link.activity_id = activity.id AND link.company_id = activity.company_id),
+                       ARRAY[]::text[]) AS evidence_document_ids
+       FROM industrial_activity_records activity
+       JOIN industrial_facility_revisions facility
+         ON facility.id = activity.facility_revision_id AND facility.company_id = activity.company_id
+       JOIN LATERAL (
+         SELECT review.decision
+         FROM industrial_activity_reviews review
+         WHERE review.activity_id = activity.id AND review.company_id = activity.company_id
+         ORDER BY review.created_at DESC, review.id DESC
+         LIMIT 1
+       ) latest_review ON latest_review.decision = 'approved'
+       WHERE activity.company_id = $1
+         AND activity.period_start::date <= $3::date
+         AND activity.period_end::date >= $2::date
+       ORDER BY activity.period_start, activity.id`,
+      [companyId, normalized.reportingPeriodStart, normalized.reportingPeriodEnd]
+    );
+    const rows = Array.isArray(result?.rows) ? result.rows : [];
+    const mapped = [];
+    for (const row of rows) {
+      const spec = this._resolveIndustrialActivityMapping(row, normalized);
+      if (!spec) continue;
+      const qty = Number(row.quantity);
+      if (!Number.isFinite(qty) || qty < 0) continue;
+      const co2eKg = Number((qty * spec.emissionFactor).toFixed(6));
+      const evIds = array(row.evidence_document_ids).filter(Boolean);
+      mapped.push({
+        sourceType: 'industrial_activity',
+        sourceReference: row.activity_reference || row.id,
+        facilityReference: text(row.facility_reference),
+        scope: spec.scope,
+        category: spec.category,
+        gas: 'CO2e',
+        accountingMethod: spec.accountingMethod,
+        activityValue: qty,
+        activityUnit: text(row.canonical_unit) || 'unit',
+        emissionFactor: spec.emissionFactor,
+        factorUnit: spec.factorUnit,
+        factorSource: spec.factorSource,
+        factorVersion: spec.factorVersion,
+        gwpBasis: spec.gwpBasis,
+        calculatedCo2eKg: co2eKg,
+        reportedCo2eKg: co2eKg,
+        recordStatus: 'verified',
+        billingPeriod: dateOnly(row.period_start)?.slice(0, 7) || normalized.reportingPeriodStart.slice(0, 7),
+        evidenceDocumentId: evIds[0] || null,
+        evidenceDocumentIds: evIds
+      });
+    }
+    return mapped;
+  }
+
+  _mergeActivitySources(invoiceRows, industrialRows) {
+    if (!industrialRows.length) return invoiceRows;
+    const coveredByIndustrial = new Set();
+    for (const row of industrialRows) {
+      for (const evId of array(row.evidenceDocumentIds)) {
+        coveredByIndustrial.add(`${row.scope}:${evId}`);
+      }
+    }
+    const keptInvoices = invoiceRows.filter((row) => {
+      const evIds = array(row.evidenceDocumentIds || (row.evidenceDocumentId ? [row.evidenceDocumentId] : []));
+      if (!evIds.length) return true;
+      return !evIds.some((evId) => coveredByIndustrial.has(`${row.scope}:${evId}`));
+    });
+    return [...keptInvoices, ...industrialRows];
+  }
+
   async createRevision(companyId, userId, input = {}) {
     const company = await this._companyExists(companyId); if (!company) return null;
     const normalized = normalizeCorporateGhgInput(input);
     if (!normalized.inventoryReference || !normalized.inventoryDate) {
       return { blocked: true, code: 'GHG_INVENTORY_IDENTITY_REQUIRED', message: 'inventoryReference and inventoryDate are required.' };
     }
-    const invoiceActivity = await this._loadInvoiceActivity(companyId, normalized);
+    const [rawInvoiceActivity, approvedIndustrialActivity] = await Promise.all([
+      this._loadInvoiceActivity(companyId, normalized),
+      this._loadApprovedIndustrialActivities(companyId, normalized)
+    ]);
+    const invoiceActivity = this._mergeActivitySources(rawInvoiceActivity, approvedIndustrialActivity);
     const evidenceIds = new Set(normalized.evidenceDocumentIds);
     normalized.facilities.forEach((item) => item.evidenceDocumentIds.forEach((id) => evidenceIds.add(id)));
     normalized.additionalSources.forEach((item) => item.evidenceDocumentIds.forEach((id) => evidenceIds.add(id)));
