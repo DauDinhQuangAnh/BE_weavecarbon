@@ -1007,6 +1007,44 @@ function parseDeepSemanticDocument({ buffer, text, filename, mimeType, hintKind 
     title = `Vận đơn đường biển ${carrierName} (${blNumber || 'B/L'} - ${routeLabel})`;
     summary = `Vận đơn đường biển B/L ${blNumber || 'N/A'} bởi ${carrierName}, tuyến ${portOfLoading || 'VN'} -> ${portOfDischarge || 'EU'}, tải trọng ${grossWeightKg?.toLocaleString('vi-VN') || 0} kg${estimatedDistanceKm ? `, quãng đường ${estimatedDistanceKm.toLocaleString('vi-VN')} km` : ''}, phát thải logistics ${logisticsEmissionTco2e || 0} tCO₂e`;
   }
+  // 5b. MATERIAL / YARN / FABRIC PURCHASE INVOICE (must precede GOTS certificate heuristic
+  // because material invoices often mention "GOTS Certified" in item descriptions)
+  else if (
+    (
+      lowerName.includes('invoice') ||
+      lowerName.includes('yarn') ||
+      lowerName.includes('material') ||
+      lowerText.includes('commercial invoice') ||
+      lowerText.includes('hóa đơn nguyên') ||
+      lowerText.includes('cotton yarn') ||
+      lowerText.includes('organic cotton')
+    ) &&
+    !lowerText.includes('scope certificate') &&
+    !lowerText.includes('transaction certificate') &&
+    !lowerName.includes('certificate')
+  ) {
+    detectedKind = 'material_invoice';
+    const invMatch = rawText.match(/Invoice\s*(?:No\.?|Number|#)\s*[:#-]?\s*([A-Z0-9-]+)/i);
+    if (invMatch) invoiceNumber = invMatch[1].trim();
+    const supMatch = rawText.match(/(?:Supplier|Seller|Vendor)\s*:\s*([^\r\n]+)/i);
+    if (supMatch) supplier = supMatch[1].trim();
+    const weightMatch = rawText.match(/([\d.,]+)\s*kg\b/i);
+    if (weightMatch) totalWeightKg = parseLocaleNumber(weightMatch[1]);
+    const dateMatch = rawText.match(/(?:Date|Issue Date|Invoice Date)\s*:\s*(\d{4}[/.-]\d{1,2}[/.-]\d{1,2})/i);
+    if (dateMatch) {
+      periodStart = normalizeIsoDate(dateMatch[1]);
+      periodEnd = periodStart;
+      billingPeriod = periodStart ? periodStart.slice(0, 7) : null;
+    }
+    const amtMatch = rawText.match(/(?:Total|Grand Total|Amount)\s*[:$]?\s*\$?\s*([\d.,]+)\s*(USD|VND|EUR)?/i);
+    if (amtMatch) {
+      totalAmount = parseLocaleNumber(amtMatch[1]);
+      if (amtMatch[2]) currency = amtMatch[2].toUpperCase();
+    }
+    confidence = 0.9;
+    title = `Hóa đơn nguyên phụ liệu${invoiceNumber ? ` (${invoiceNumber})` : ''}`;
+    summary = `Hóa đơn mua nguyên phụ liệu${supplier ? ` từ ${supplier}` : ''}${totalWeightKg ? `, khối lượng ${totalWeightKg.toLocaleString('vi-VN')} kg` : ''}`;
+  }
   // 6. SUPPLIER ENVIRONMENTAL CERTIFICATE (GOTS / GRS / ISO)
   else if (
     lowerText.includes('scope certificate') ||

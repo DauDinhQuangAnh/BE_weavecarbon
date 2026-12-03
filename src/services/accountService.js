@@ -73,14 +73,32 @@ class AccountService {
       `;
             const profileResult = await client.query(profileQuery, [userId]);
 
-            if (profileResult.rows.length === 0) {
-                throw createAppError('Profile not found', {
-                    statusCode: 404,
-                    code: 'PROFILE_NOT_FOUND'
-                });
-            }
+            let profile = profileResult.rows[0] || null;
 
-            const profile = profileResult.rows[0];
+            if (!profile) {
+                const userFallbackResult = await client.query(
+                    `
+        SELECT
+          u.id AS user_id,
+          u.email,
+          u.full_name,
+          NULL::uuid AS company_id,
+          u.created_at
+        FROM users u
+        WHERE u.id = $1
+      `,
+                    [userId]
+                );
+
+                if (userFallbackResult.rows.length === 0) {
+                    throw createAppError('Profile not found', {
+                        statusCode: 404,
+                        code: 'PROFILE_NOT_FOUND'
+                    });
+                }
+
+                profile = userFallbackResult.rows[0];
+            }
             const rolesResult = await client.query(
                 `
         SELECT array_remove(array_agg(DISTINCT role), NULL) AS roles

@@ -21,6 +21,43 @@ function reviewableExtraction(value) {
   );
 }
 
+function formatExtractedFieldValue(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (item && typeof item === 'object') {
+          const parts = [];
+          const label = item.facility_name || item.description || item.name || item.item_type || null;
+          if (label) parts.push(String(label));
+          if (item.item_type && label !== item.item_type) parts.push(`(${item.item_type})`);
+          if (item.quantity !== null && item.quantity !== undefined) {
+            const qty = Number(item.quantity);
+            const qtyText = Number.isFinite(qty) ? qty.toLocaleString('en-US') : String(item.quantity);
+            parts.push(`${qtyText}${item.unit ? ` ${item.unit}` : ''}`);
+          }
+          if (parts.length > 0) return parts.join(' ');
+          return Object.entries(item)
+            .filter(([, v]) => v !== null && v !== undefined && v !== '')
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ');
+        }
+        return String(item ?? '');
+      })
+      .filter(Boolean)
+      .join('; ');
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value).filter(([, v]) => v !== null && v !== undefined && v !== '');
+    if (entries.length === 0) return '';
+    return entries.map(([k, v]) => `${k}: ${formatExtractedFieldValue(v)}`).join(', ');
+  }
+  return String(value);
+}
+
 function sha256(value) {
   return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
@@ -324,7 +361,7 @@ class EvidenceService {
       return {
         id: key,
         label: key,
-        ai_value: String(value ?? ''),
+        ai_value: formatExtractedFieldValue(value),
         confirmed_value: hasEntered ? String(Number(entered)) : null,
         user_entered_value: hasEntered ? String(Number(entered)) : null,
         warning: warningFor(key)
@@ -371,7 +408,7 @@ class EvidenceService {
         const aiValue = extracted[fieldPath];
         const requested = decisionsByPath.get(fieldPath);
         const requestedValue = requested.confirmed_value ?? requested.confirmedValue ?? '';
-        const decision = String(requestedValue) === String(aiValue ?? '') ? 'accepted' : 'corrected';
+        const decision = String(requestedValue) === formatExtractedFieldValue(aiValue) ? 'accepted' : 'corrected';
         const confirmedValue = decision === 'accepted' ? aiValue : requestedValue;
         const fieldPayload = { evidenceChecksumSha256: evidence.checksum_sha256, extractionSha256,
           fieldPath, aiValue, decision, confirmedValue, canonicalField: fieldPath };

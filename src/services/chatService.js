@@ -1030,11 +1030,17 @@ class ChatService {
                  WHERE company_id = $1
                  ORDER BY facility_reference, revision DESC`),
       safeQuery(`SELECT inventory_reference, revision, reporting_period_start, reporting_period_end,
-                        result_snapshot, activity_snapshot
-                 FROM public.corporate_ghg_inventory_revisions
-                 WHERE company_id = $1
-                 ORDER BY created_at DESC, revision DESC
-                 LIMIT 1`),
+                        result_snapshot, activity_snapshot, created_at
+                 FROM (
+                   SELECT DISTINCT ON (inventory_reference)
+                          inventory_reference, revision, reporting_period_start, reporting_period_end,
+                          result_snapshot, activity_snapshot, created_at
+                   FROM public.corporate_ghg_inventory_revisions
+                   WHERE company_id = $1
+                   ORDER BY inventory_reference, revision DESC, created_at DESC
+                 ) latest_per_period
+                 ORDER BY reporting_period_end DESC NULLS LAST, created_at DESC
+                 LIMIT 6`),
       safeQuery(`SELECT COUNT(*)::int AS total_products,
                         COUNT(*) FILTER (WHERE LOWER(COALESCE(market_type, '')) = 'export')::int AS export_products,
                         COUNT(*) FILTER (WHERE LOWER(COALESCE(market_type, '')) <> 'export')::int AS domestic_products
@@ -1046,6 +1052,7 @@ class ChatService {
       companyName: companies[0]?.name || null,
       facilities,
       latestInventory: inventories[0] || null,
+      inventories,
       productStats: {
         totalProducts: productSummary[0]?.total_products || 0,
         exportProducts: productSummary[0]?.export_products || 0,
