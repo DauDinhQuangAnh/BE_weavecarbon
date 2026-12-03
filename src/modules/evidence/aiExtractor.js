@@ -1460,8 +1460,7 @@ async function analyzeEvidenceFile({ buffer, mimeType, filename, hintKind = 'aut
 
       const fields = ragResponse?.fields ?? ragResponse ?? {};
       if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) {
-        source = 'rag-extract';
-        rawResult = {
+        const ragCandidate = {
           detected_kind: normalizeKind(fields.kind || hintKind),
           document_title: fields.document_title || KIND_DISPLAY_NAMES[fields.kind] || 'Chứng từ thẩm định',
           supplier_name: fields.supplier || fields.supplier_name || null,
@@ -1476,6 +1475,12 @@ async function analyzeEvidenceFile({ buffer, mimeType, filename, hintKind = 'aut
           confidence: normalizeConfidence(fields.confidence),
           summary: `Trích xuất từ AI RAG cho chứng từ ${filename}`
         };
+        if (isUsableAiExtraction(ragCandidate) && ragCandidate.detected_kind !== 'other') {
+          source = 'rag-extract';
+          rawResult = ragCandidate;
+        } else {
+          logger.warn({ filename }, '[aiExtractor] RAG /extract returned empty/generic payload, falling back to deep semantic engine');
+        }
       }
     } catch (ragErr) {
       logger.warn({ err: ragErr.message, filename }, '[aiExtractor] RAG /extract failed, falling back to deep semantic engine');
@@ -1537,6 +1542,24 @@ async function analyzeEvidenceFile({ buffer, mimeType, filename, hintKind = 'aut
   const normalizedStart = normalizeIsoDate(rawResult.period_start);
   const normalizedEnd = normalizeIsoDate(rawResult.period_end);
   const normalizedBilling = normalizeBillingPeriod(rawResult.billing_period, normalizedStart);
+
+  // Auto-fill primary fuel_liters / kwh_total from line_items when Gemini populates line_items only
+  if (Array.isArray(rawResult.line_items) && rawResult.line_items.length > 0) {
+    if (finalKind === 'fuel_receipt' && toNumberOrNull(rawResult.fuel_liters) === null) {
+      const targetType = String(rawResult.fuel_type || '').toLowerCase();
+      const matchedFuel =
+        rawResult.line_items.find((it) => String(it?.item_type || '').toLowerCase() === targetType && toNumberOrNull(it?.quantity) !== null) ||
+        rawResult.line_items.find((it) => toNumberOrNull(it?.quantity) !== null);
+      if (matchedFuel) {
+        rawResult = { ...rawResult, fuel_liters: toNumberOrNull(matchedFuel.quantity) };
+      }
+    } else if (finalKind === 'electricity_bill' && toNumberOrNull(rawResult.kwh_total) === null) {
+      const totalFromLines = rawResult.line_items.reduce((sum, it) => sum + (toNumberOrNull(it?.quantity) || 0), 0);
+      if (totalFromLines > 0) {
+        rawResult = { ...rawResult, kwh_total: totalFromLines };
+      }
+    }
+  }
 
   // Carbon metrics
   const carbonMetrics = computeCarbonMetrics(finalKind, rawResult);

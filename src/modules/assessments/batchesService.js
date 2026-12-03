@@ -904,6 +904,18 @@ class BatchesService {
 
       const result = await client.query(updateQuery, [batchId, shipmentId]);
 
+      // Transition included draft products to published once batch compliance passes
+      if (productIds.length > 0) {
+        await client.query(
+          `UPDATE products
+           SET status = 'published', updated_at = now()
+           WHERE company_id = $1
+             AND id = ANY($2::uuid[])
+             AND status = 'draft'`,
+          [companyId, productIds]
+        );
+      }
+
       await client.query('COMMIT');
 
       const response = {
