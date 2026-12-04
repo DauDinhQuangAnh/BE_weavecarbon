@@ -38,6 +38,13 @@ function createPgRepository(db) {
       const r = await db.query(`SELECT ${LIGHT_COLUMNS} FROM ai_reports WHERE id = $1 AND company_id = $2`, [id, companyId]);
       return r.rows[0] || null;
     },
+    /** Số báo cáo đang chạy (bỏ qua bản kẹt quá 1 giờ để không chặn mãi). */
+    async countActive(companyId) {
+      const r = await db.query(`SELECT count(*)::int AS n FROM ai_reports
+        WHERE company_id = $1 AND status IN ('queued', 'computing', 'data_ready', 'assessing')
+          AND updated_at > now() - interval '1 hour'`, [companyId]);
+      return r.rows[0]?.n || 0;
+    },
     async list(companyId, limit = 50) {
       const r = await db.query(`SELECT ${LIGHT_COLUMNS} FROM ai_reports WHERE company_id = $1 ORDER BY created_at DESC LIMIT $2`, [companyId, limit]);
       return r.rows;
@@ -88,6 +95,9 @@ function createMemoryRepository() {
     async findLight(id, companyId) {
       const row = rows.get(id);
       return row && row.company_id === companyId ? light(row) : null;
+    },
+    async countActive(companyId) {
+      return [...rows.values()].filter((r) => r.company_id === companyId && ['queued', 'computing', 'data_ready', 'assessing'].includes(r.status)).length;
     },
     async list(companyId, limit = 50) {
       return [...rows.values()].filter((r) => r.company_id === companyId).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit).map(light);

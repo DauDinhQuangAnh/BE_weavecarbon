@@ -14,6 +14,8 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
   const router = express.Router();
   const svc = () => service || require('./service').getAiReportService();
   for (const middleware of middlewares || defaultMiddlewares()) router.use(middleware);
+  router.use((req, res, next) => (req.companyId ? next()
+    : sendError(res, { status: 403, code: 'NO_COMPANY', message: 'Tài khoản chưa thuộc doanh nghiệp nào đang hoạt động.' })));
 
   const notFound = (res) => sendError(res, { status: 404, code: 'AI_REPORT_NOT_FOUND', message: 'Không tìm thấy báo cáo.' });
   const withId = (handler) => asyncHandler(async (req, res) => {
@@ -21,7 +23,8 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
     return handler(req, res);
   });
   const blockedResponse = (res, result) => {
-    const status = ['AI_REPORT_UNKNOWN', 'AI_REPORT_INVALID_PARAMS'].includes(result.code) ? 400 : 422;
+    const status = ['AI_REPORT_UNKNOWN', 'AI_REPORT_INVALID_PARAMS'].includes(result.code) ? 400
+      : result.code === 'AI_REPORT_TOO_MANY_RUNNING' ? 429 : 422;
     return sendError(res, { status, code: result.code, message: result.message });
   };
 

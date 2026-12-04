@@ -15,6 +15,7 @@ const { createPgRepository, createMemoryRepository } = require('./repository');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PDF_MIME = 'application/pdf';
 const TERMINAL = new Set(['completed', 'partial', 'failed']);
+const MAX_ACTIVE_PER_COMPANY = 5;
 
 function blocked(code, message) {
   return { blocked: true, code, message };
@@ -171,6 +172,9 @@ function createAiReportService({
       if (!definition) return blocked('AI_REPORT_UNKNOWN', 'Loại báo cáo không tồn tại.');
       const normalized = normalizeParams(definition.code, params);
       if (normalized.error) return blocked('AI_REPORT_INVALID_PARAMS', normalized.error);
+      if (await repository.countActive(companyId) >= MAX_ACTIVE_PER_COMPANY) {
+        return blocked('AI_REPORT_TOO_MANY_RUNNING', `Đang có ${MAX_ACTIVE_PER_COMPANY} báo cáo đang chạy. Vui lòng chờ các báo cáo này xong rồi tạo tiếp.`);
+      }
       const gate = await resolveSource(definition.code, companyId, normalized.value, Boolean(useSample));
       if (!gate.ok) return blocked(gate.code, gate.message);
       const row = await repository.insert({

@@ -17,7 +17,7 @@ async function startApp() {
   });
   const fakeAuth = (req, res, next) => {
     req.userId = 'user-1';
-    req.companyId = req.headers['x-company'] || COMPANY_A;
+    req.companyId = req.headers['x-company'] === 'none' ? null : (req.headers['x-company'] || COMPANY_A);
     next();
   };
   const app = express();
@@ -95,6 +95,13 @@ describe('AI reports routes', () => {
     expect(reviewed.status).toBe(200);
     expect((await reviewed.json()).data.reviewedBy).toBe('Lê Văn C');
     expect((await ctx.call(`/${created.data.id}/review`, { method: 'POST', body: { name: '' } })).status).toBe(422);
+  });
+
+  test('user without an active company gets 403, not a server error', async () => {
+    const res = await ctx.call('/', { method: 'POST', body: { code: 'BC-09', useSample: true }, company: 'none' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe('NO_COMPANY');
+    expect((await ctx.call('/', { company: 'none' })).status).toBe(403);
   });
 
   test('malformed id returns 404', async () => {

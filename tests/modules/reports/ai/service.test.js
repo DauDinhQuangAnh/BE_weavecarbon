@@ -132,3 +132,19 @@ describe('AI report service', () => {
     expect(file.mime).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   });
 });
+
+describe('in-flight limit', () => {
+  test('refuses a new report while 5 are still running for the company', async () => {
+    const repository = createMemoryRepository();
+    const service = createAiReportService({ repository, queue: { enqueueWithReceipt: async () => ({}) } });
+    for (let i = 0; i < 5; i += 1) {
+      const ok = await service.createReport('company-x', 'u', { code: 'BC-09', params: {}, useSample: true });
+      expect(ok.report).toBeTruthy();
+    }
+    const sixth = await service.createReport('company-x', 'u', { code: 'BC-09', params: {}, useSample: true });
+    expect(sixth).toMatchObject({ blocked: true, code: 'AI_REPORT_TOO_MANY_RUNNING' });
+    expect(sixth.message).toMatch(/đang chạy/);
+    const other = await service.createReport('company-y', 'u', { code: 'BC-09', params: {}, useSample: true });
+    expect(other.report).toBeTruthy();
+  });
+});
