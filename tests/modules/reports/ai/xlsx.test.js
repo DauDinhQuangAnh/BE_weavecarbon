@@ -1,0 +1,74 @@
+const ExcelJS = require('exceljs');
+const { buildWorkbook } = require('../../../../src/modules/reports/ai/xlsx');
+const { buildSnapshot } = require('../../../../src/modules/reports/ai/builders');
+const { getSampleSource } = require('../../../../src/modules/reports/ai/sampleSources');
+const { getDefinition } = require('../../../../src/modules/reports/ai/definitions');
+
+async function workbookFor(code, params, sourceOverride = null) {
+  const source = sourceOverride || getSampleSource(code, params);
+  const snapshot = buildSnapshot(code, source, params);
+  const buffer = await buildWorkbook(getDefinition(code), snapshot, { reportId: 'r-1', snapshotSha256: 'a'.repeat(64) });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  return { wb, snapshot, buffer };
+}
+
+describe('buildWorkbook', () => {
+  test.each([
+    ['BC-01', { period: '2026-11' }],
+    ['BC-02', { reportingYear: 2025 }],
+    ['BC-04', { mode: 'portfolio' }],
+    ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
+  ])('%s: Tổng quan first, method sheet last, at most 8 sheets', async (code, params) => {
+    const { wb, snapshot, buffer } = await workbookFor(code, params);
+    expect(Buffer.isBuffer(buffer)).toBe(true);
+    const names = wb.worksheets.map((ws) => ws.name);
+    expect(names[0]).toBe('Tổng quan');
+    expect(names[names.length - 1]).toBe('Nguồn & phương pháp');
+    expect(names.length).toBeLessThanOrEqual(8);
+    expect(names.slice(1)).toEqual(snapshot.sheets.map((s) => s.name));
+  });
+
+  test('overview marks sample data with DEMO and lists every sheet with a link', async () => {
+    const { wb, snapshot } = await workbookFor('BC-01', { period: '2026-11' });
+    const ws = wb.getWorksheet('Tổng quan');
+    expect(String(ws.getCell('A1').value)).toContain('DEMO');
+    const links = [];
+    ws.eachRow((row) => row.eachCell((cell) => {
+      if (cell.value && typeof cell.value === 'object' && cell.value.hyperlink) links.push(cell.value.hyperlink);
+    }));
+    for (const s of snapshot.sheets) expect(links).toContain(`#'${s.name}'!A1`);
+  });
+
+  test('KPI values are stored as numbers', async () => {
+    const { wb, snapshot } = await workbookFor('BC-01', { period: '2026-11' });
+    const ws = wb.getWorksheet('Tổng quan');
+    const numbers = [];
+    ws.eachRow((row) => row.eachCell((cell) => { if (typeof cell.value === 'number') numbers.push(cell.value); }));
+    expect(numbers).toContain(snapshot.kpis[0].value);
+  });
+
+  test('data sheet has frozen header with units and numeric cells', async () => {
+    const { wb } = await workbookFor('BC-01', { period: '2026-11' });
+    const ws = wb.getWorksheet('Theo nguồn & Scope');
+    expect(ws.views[0].state).toBe('frozen');
+    const headerValues = ws.getRow(ws.views[0].ySplit).values.filter(Boolean);
+    expect(headerValues).toContain('Phát thải (tCO₂e)');
+    const tCol = headerValues.indexOf('Phát thải (tCO₂e)') + 1;
+    expect(typeof ws.getRow(ws.views[0].ySplit + 1).getCell(tCol).value).toBe('number');
+  });
+
+  test('real data workbook has no DEMO mark', async () => {
+    const source = { ...getSampleSource('BC-09', {}), isSample: false };
+    const { wb } = await workbookFor('BC-09', { purpose: 'general', asOf: '2026-12-04' }, source);
+    expect(String(wb.getWorksheet('Tổng quan').getCell('A1').value)).not.toContain('DEMO');
+  });
+
+  test('empty sheet shows a friendly note instead of a blank table', async () => {
+    const { wb } = await workbookFor('BC-04', { mode: 'single', productId: 'sample-p2' });
+    const ws = wb.getWorksheet('So với lần trước');
+    const text = [];
+    ws.eachRow((row) => row.eachCell((c) => text.push(String(c.value))));
+    expect(text.join(' ')).toMatch(/Không có dữ liệu/);
+  });
+});
