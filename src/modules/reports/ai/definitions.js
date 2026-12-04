@@ -140,4 +140,12 @@ function getDefinition(code) {
   return BY_CODE.get(String(code || '').toUpperCase()) || null;
 }
 
-module.exports = { listDefinitions, getDefinition };
+/** Dạng công khai cho API/FE: tham số + câu hỏi, không gồm quy tắc nội bộ cho AI. */
+function publicDefinitions() {
+  return listDefinitions().map((d) => ({
+    code: d.code, title: d.title, shortTitle: d.shortTitle, purpose: d.purpose, audience: d.audience, version: d.version,
+    params: d.params, questions: d.questions.map(({ id, text }) => ({ id, text })), scopeNotes: d.scopeNotes
+  }));
+}
+
+module.exports = { listDefinitions, getDefinition, publicDefinitions };

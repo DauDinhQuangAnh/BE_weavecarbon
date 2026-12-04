@@ -71,3 +71,13 @@ describe('sample sources', () => {
     expect(new Set(s.dataGaps.map((g) => g.current_status)).size).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe('publicDefinitions', () => {
+  const { publicDefinitions } = require('../../../../src/modules/reports/ai/definitions');
+  test('exposes params and question text only', () => {
+    const list = publicDefinitions();
+    expect(list.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-04', 'BC-09']);
+    expect(Object.keys(list[0].questions[0]).sort()).toEqual(['id', 'text']);
+    expect(list[0]).not.toHaveProperty('never');
+  });
+});

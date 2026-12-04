@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
  * Sinh bộ file mẫu Báo cáo AI (XLSX + PDF) cho 4 báo cáo Đợt 1 bằng dữ liệu mẫu và bộ đánh giá theo quy tắc (không gọi AI ngoài).
+ * Kèm definitions.json (giống GET /api/ai-reports/definitions) cho chế độ Demo của FE.
  * Dùng: node scripts/generate-ai-report-samples.js <thư-mục-đích>
  */
 const fs = require('fs');
 const path = require('path');
 const { createAiReportService, createMemoryRepository } = require('../src/modules/reports/ai/service');
+const { publicDefinitions } = require('../src/modules/reports/ai/definitions');
 
 const PARAMS = {
   'BC-01': { period: '2026-11' },
@@ -18,6 +20,7 @@ const COMPANY = '00000000-0000-4000-8000-000000000001';
 async function main() {
   const outDir = path.resolve(process.argv[2] || 'ai-report-samples');
   fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'definitions.json'), `${JSON.stringify(publicDefinitions(), null, 2)}\n`);
   const service = createAiReportService({ repository: createMemoryRepository(), queue: null, providerFor: () => 'sample' });
   for (const [code, params] of Object.entries(PARAMS)) {
     const created = await service.createReport(COMPANY, null, { code, params, useSample: true });

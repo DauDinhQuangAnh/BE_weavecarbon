@@ -1,6 +1,7 @@
 /** HTTP API cho Báo cáo AI: /api/ai-reports */
 const express = require('express');
 const { asyncHandler, sendError, sendSuccess } = require('../../shared/http');
+const { publicDefinitions } = require('./definitions');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -25,11 +26,7 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
   };
 
   router.get('/definitions', asyncHandler(async (req, res) => {
-    const data = svc().listDefinitions().map((d) => ({
-      code: d.code, title: d.title, shortTitle: d.shortTitle, purpose: d.purpose, audience: d.audience, version: d.version,
-      params: d.params, questions: d.questions.map(({ id, text }) => ({ id, text })), scopeNotes: d.scopeNotes
-    }));
-    return sendSuccess(res, { data });
+    return sendSuccess(res, { data: publicDefinitions() });
   }));
 
   router.get('/', asyncHandler(async (req, res) => {
