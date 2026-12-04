@@ -29,6 +29,7 @@ const euTextileEprRoutes = require('../routes/euTextileEpr');
 const industrialCoreRoutes = require('../routes/industrialCore');
 const dataQualityGovernanceRoutes = require('../routes/dataQualityGovernance');
 const vnMrvRoutes = require('../routes/vnMrv');
+const aiReportsRoutes = require('../routes/aiReports');
 const mitigationOperationsRoutes = require('../routes/mitigationOperations');
 const industryPackRoutes = require('../routes/industryPacks');
 const weavenodeRoutes = require('../routes/weavenode');
@@ -44,6 +45,7 @@ const apiRoutes = [
   { basePath: '/api/subscription', tag: 'Subscription', router: subscriptionRoutes },
   { basePath: '/api/company/members', tag: 'Company members', router: companyMembersRoutes },
   { basePath: '/api/reports', tag: 'Reports', router: reportsRoutes },
+  { basePath: '/api/ai-reports', tag: 'AI reports', router: aiReportsRoutes },
   { basePath: '/api/products', tag: 'Products', router: productsRoutes },
   { basePath: '/api/product-batches', tag: 'Product batches', router: batchesRoutes },
   { basePath: '/api/logistics', tag: 'Logistics', router: logisticsRoutes },

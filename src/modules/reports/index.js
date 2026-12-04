@@ -32,6 +32,15 @@ module.exports = {
   get helpers() {
     return require('./helpers');
   },
+  get aiReportsRouter() {
+    return require('./ai/routes').createAiReportsRouter();
+  },
+  get createAiReportsRouter() {
+    return require('./ai/routes').createAiReportsRouter;
+  },
+  get aiReportService() {
+    return require('./ai/service').getAiReportService();
+  },
   get buildOfficialReportPayload() {
     return require('./officialCarbonPayload').buildOfficialReportPayload;
   }

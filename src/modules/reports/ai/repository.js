@@ -59,7 +59,7 @@ function createMemoryRepository() {
   const statusHistory = new Map();
   const light = (row) => {
     if (!row) return null;
-    const { xlsx, pdf, snapshot, assessment, ...rest } = row;
+    const { xlsx, pdf, snapshot: _snapshot, assessment: _assessment, ...rest } = row;
     return { ...rest, has_xlsx: Boolean(xlsx), has_pdf: Boolean(pdf) };
   };
   let seq = 0;
