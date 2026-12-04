@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Sinh bộ file mẫu Báo cáo AI (XLSX + PDF) cho 4 báo cáo Đợt 1 bằng dữ liệu mẫu và bộ đánh giá theo quy tắc (không gọi AI ngoài).
- * Kèm definitions.json (giống GET /api/ai-reports/definitions) cho chế độ Demo của FE.
+ * Kèm definitions.json và samples.json (nhãn của từng file mẫu) (giống GET /api/ai-reports/definitions) cho chế độ Demo của FE.
  * Dùng: node scripts/generate-ai-report-samples.js <thư-mục-đích>
  */
 const fs = require('fs');
@@ -22,12 +22,14 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'definitions.json'), `${JSON.stringify(publicDefinitions(), null, 2)}\n`);
   const service = createAiReportService({ repository: createMemoryRepository(), queue: null, providerFor: () => 'sample' });
+  const manifest = {};
   for (const [code, params] of Object.entries(PARAMS)) {
     const created = await service.createReport(COMPANY, null, { code, params, useSample: true });
     if (created.blocked) throw new Error(`${code}: ${created.message}`);
     await service.runReport(created.report.id, COMPANY);
     const report = await service.getReport(created.report.id, COMPANY);
     if (report.status !== 'completed') throw new Error(`${code}: status ${report.status} ${report.errorMessage || ''}`);
+    manifest[code] = { title: report.title, periodLabel: report.periodLabel, subjectLabel: report.subjectLabel, params: report.params, aiModel: report.aiModel };
     for (const kind of ['xlsx', 'pdf']) {
       const file = await service.getFile(report.id, COMPANY, kind);
       const name = `${code}-mau.${kind}`;
@@ -35,6 +37,7 @@ async function main() {
       console.log(`Wrote ${name} (${file.buffer.length} bytes)`);
     }
   }
+  fs.writeFileSync(path.join(outDir, 'samples.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });
