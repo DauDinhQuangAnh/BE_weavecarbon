@@ -86,22 +86,51 @@ function bc02(pack) {
   const okGroups = kpi(pack, 'KPI-04');
   const checklist = table(pack, 'MAU06');
   const notOk = checklist.filter((c) => c.status !== 'Đủ');
-  const factors = table(pack, 'HESO').filter((f) => f.factorType !== 'Công bố chính thức');
-  const notInPlan = table(pack, 'KEHOACH').filter((p) => p.inPlan !== 'Có');
+  const allFactors = table(pack, 'HESO');
+  const factors = allFactors.filter((f) => f.factorType !== 'Công bố chính thức');
+  const planRows = table(pack, 'KEHOACH');
+  const planItem = checklist.find((c) => /kế hoạch đo lường/i.test(c.item));
+  const hasPlan = planRows.length > 0 && (!planItem || planItem.status === 'Đủ');
+  const notInPlan = planRows.filter((p) => p.inPlan !== 'Có');
   const change = direction(total.changePct);
+  const hasTotal = total.value !== null && total.value !== undefined;
+
+  const q1 = hasTotal
+    ? answer('BC02-Q1', `Tổng phát thải năm ${fmt(total.value)} tCO₂e; ${fmt(okGroups.value, 0)} nhóm nội dung Mẫu 06 đã đủ.`,
+      [{ text: `Tổng ${fmt(total.value)} tCO₂e`, ref: 'KPI-01' }, { text: `${fmt(okGroups.value, 0)} nhóm đủ`, ref: 'KPI-04' }], [], okGroups.status, 'medium')
+    : answer('BC02-Q1', `Chưa có kết quả kiểm kê năm nên chưa có tổng phát thải; ${fmt(okGroups.value, 0)} nhóm nội dung Mẫu 06 đã đủ.`,
+      [{ text: 'Chưa có kết quả kiểm kê', ref: 'KPI-01' }, { text: `${fmt(okGroups.value, 0)} nhóm đủ`, ref: 'KPI-04' }],
+      ['Lập kiểm kê khí nhà kính cho năm báo cáo'], 'risk', 'medium');
+
+  let q4;
+  if (!allFactors.length) {
+    q4 = answer('BC02-Q4', 'Chưa có hệ số phát thải nào được ghi nhận cho kỳ kiểm kê này.', [{ text: 'Chưa có hệ số', ref: 'HESO' }],
+      ['Chọn hệ số công bố chính thức khi lập kiểm kê'], 'missing', 'low');
+  } else {
+    q4 = answer('BC02-Q4', factors.length ? `Có ${factors.length} hệ số chưa phải loại công bố chính thức, cần thay trước khi nộp.` : 'Các hệ số đang dùng là loại công bố chính thức.',
+      factors.slice(0, 2).map((f) => ({ text: `${f.sourceReference}: ${f.factorType}`, ref: f.ref })), factors.length ? [`Thay hệ số của nguồn ${factors[0].sourceReference}`] : [], factors.length ? 'watch' : 'ok', 'medium');
+  }
+
+  const q5 = !hasPlan
+    ? answer('BC02-Q5', 'Chưa có kế hoạch đo lường cho kỳ này.', [{ text: planItem ? `${planItem.item}: ${planItem.status}` : 'Chưa có kế hoạch', ref: planItem ? planItem.ref : 'KEHOACH' }],
+      ['Lập kế hoạch đo lường cho các nguồn phát thải'], 'risk', 'medium')
+    : answer('BC02-Q5', notInPlan.length ? `Kế hoạch đo lường còn thiếu ${notInPlan.length} nguồn phát thải.` : 'Kế hoạch đo lường đã bao phủ mọi nguồn phát thải.',
+      notInPlan.slice(0, 3).map((p) => ({ text: `${p.sourceReference} chưa có trong kế hoạch`, ref: p.ref })), notInPlan.length ? ['Bổ sung các nguồn còn thiếu vào kế hoạch đo lường'] : [], notInPlan.length ? 'watch' : 'ok', 'medium');
+
+  const checklistActions = notOk.map((c) => `Hoàn thiện ${c.item.charAt(0).toLowerCase()}${c.item.slice(1)} — Bảng kiểm Mẫu 06`);
+  const q7 = actionAnswer('BC02-Q7', pack, checklistActions);
+  if (checklistActions.length) q7.conclusion = `Hoàn thiện ${notOk.length} nhóm nội dung Mẫu 06 còn thiếu, bắt đầu từ nhóm đầu bảng kiểm.`;
+
   return [
-    answer('BC02-Q1', `Tổng phát thải năm ${fmt(total.value)} tCO₂e; ${fmt(okGroups.value, 0)} nhóm nội dung Mẫu 06 đã đủ.`,
-      [{ text: `Tổng ${fmt(total.value)} tCO₂e`, ref: 'KPI-01' }, { text: `${fmt(okGroups.value, 0)} nhóm đủ`, ref: 'KPI-04' }], [], okGroups.status, 'medium'),
+    q1,
     answer('BC02-Q2', notOk.length ? `Còn ${notOk.length} nhóm chưa đủ, gồm ${notOk[0].item.toLowerCase()}.` : 'Các nhóm nội dung đều đã có dữ liệu.',
       notOk.slice(0, 3).map((c) => ({ text: `${c.item}: ${c.status}`, ref: c.ref })), notOk.length ? [notOk[0].note] : [], notOk.length ? 'risk' : 'ok', 'medium'),
     change ? answer('BC02-Q3', `So với năm trước, phát thải ${change}; nên ghi rõ nguyên nhân khi nộp.`, [{ text: `Năm trước ${fmt(total.previous)} tCO₂e`, ref: 'KPI-01' }], [], Math.abs(total.changePct) > 5 ? 'watch' : 'ok', 'medium')
       : answer('BC02-Q3', 'Chưa có dữ liệu năm trước để so sánh.', [{ text: 'Thiếu kiểm kê năm trước', ref: 'KPI-01' }], [], 'missing', 'low'),
-    answer('BC02-Q4', factors.length ? `Có ${factors.length} hệ số chưa phải loại công bố chính thức, cần thay trước khi nộp.` : 'Các hệ số đang dùng là loại công bố chính thức.',
-      factors.slice(0, 2).map((f) => ({ text: `${f.sourceReference}: ${f.factorType}`, ref: f.ref })), factors.length ? [`Thay hệ số của nguồn ${factors[0].sourceReference}`] : [], factors.length ? 'watch' : 'ok', 'medium'),
-    answer('BC02-Q5', notInPlan.length ? `Kế hoạch đo lường còn thiếu ${notInPlan.length} nguồn phát thải.` : 'Kế hoạch đo lường đã bao phủ mọi nguồn phát thải.',
-      notInPlan.slice(0, 3).map((p) => ({ text: `${p.sourceReference} chưa có trong kế hoạch`, ref: p.ref })), notInPlan.length ? ['Bổ sung các nguồn còn thiếu vào kế hoạch đo lường'] : [], notInPlan.length ? 'watch' : 'ok', 'medium'),
+    q4,
+    q5,
     qualityAnswer('BC02-Q6', pack),
-    actionAnswer('BC02-Q7', pack)
+    q7
   ];
 }
 

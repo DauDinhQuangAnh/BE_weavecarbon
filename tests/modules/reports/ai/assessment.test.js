@@ -162,3 +162,22 @@ describe('providers', () => {
     expect(result.promptSha256).toMatch(/^[a-f0-9]{64}$/);
   });
 });
+
+describe('sample assessment for a BC-02 case without inventory or plan', () => {
+  const definition = getDefinition('BC-02');
+  const base = getSampleSource('BC-02', { reportingYear: 2025 });
+  const source = { ...base, isSample: false, plan: null, inventory: null, previousInventory: null, filing: null, dqlRows: [], evidence: [] };
+  const pack = buildDataPack(definition, buildSnapshot('BC-02', source, { reportingYear: 2025 }));
+
+  test('does not claim coverage, official factors or "nothing urgent"', async () => {
+    const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample' });
+    const byId = Object.fromEntries(assessment.answers.map((a) => [a.question_id, a]));
+    expect(byId['BC02-Q1'].conclusion).not.toMatch(/—/);
+    expect(byId['BC02-Q4'].status).not.toBe('ok');
+    expect(byId['BC02-Q5'].status).not.toBe('ok');
+    expect(byId['BC02-Q5'].conclusion).not.toMatch(/đã bao phủ/);
+    expect(byId['BC02-Q7'].status).not.toBe('ok');
+    expect(byId['BC02-Q7'].actions.length).toBeGreaterThan(0);
+    expect(assessment.summary.every((s) => !/đã bao phủ|chính thức\.$/.test(s.statement))).toBe(true);
+  });
+});

@@ -101,8 +101,21 @@ function gate(source, params) {
   return { ok: true };
 }
 
-function build(source, params) {
+/** Hóa đơn chưa có số kg CO₂e lưu sẵn thì tính lại = lượng tiêu thụ × hệ số (cùng công thức ứng dụng dùng khi lưu). */
+function withEmissions(source) {
+  const product = (a, b) => (num(a) !== null && num(b) !== null ? num(a) * num(b) : null);
+  return {
+    ...source,
+    electricity: (source.electricity || []).map((r) => (num(r.scope2_co2e_kg) !== null ? r
+      : { ...r, scope2_co2e_kg: product(r.kwh, r.emission_factor_kg_per_kwh) })),
+    fuel: (source.fuel || []).map((r) => (num(r.scope1_co2e_kg) !== null ? r
+      : { ...r, scope1_co2e_kg: product(r.quantity_liters, r.emission_factor_kg_per_liter) }))
+  };
+}
+
+function build(rawSource, params) {
   const definition = getDefinition('BC-01');
+  const source = withEmissions(rawSource);
   const allElectricity = filterElectricity(source, params);
   const allFuel = source.fuel || [];
   const period = resolvePeriod(params.period, availableMonths(source));

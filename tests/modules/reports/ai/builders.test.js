@@ -78,6 +78,23 @@ describe('BC-01 carbon định kỳ', () => {
   });
 });
 
+describe('BC-01 with stored emissions missing', () => {
+  test('falls back to activity × factor when scope1/scope2 kg is empty', () => {
+    const source = {
+      company: { name: 'Công ty ABC' },
+      electricity: [{ facility_name: 'Nhà máy A', billing_period: '2026-11', kwh: 1000, emission_factor_kg_per_kwh: 0.5, scope2_co2e_kg: null, status: 'verified', evidence_document_id: 'e1' }],
+      fuel: [{ billing_period: '2026-11', fuel_type: 'diesel', quantity_liters: 900, emission_factor_kg_per_liter: 2.68, scope1_co2e_kg: null, status: 'reviewed', evidence_document_id: 'e2' }],
+      production: [], dqlRows: [], dataGaps: []
+    };
+    const snap = buildSnapshot('BC-01', source, { period: '2026-11' });
+    expect(kpi(snap, 'KPI-02').value).toBeCloseTo(2.412, 3);
+    expect(kpi(snap, 'KPI-01').value).toBeCloseTo(2.912, 3);
+    const diesel = snap.sheets.find((s) => s.key === 'NGUON').rows.find((r) => /diesel/i.test(r.source || r.label || ''));
+    expect(diesel).toBeTruthy();
+    expect(Object.values(diesel)).toContain(2.412);
+  });
+});
+
 describe('BC-01 gate', () => {
   test('blocks when period has no activity rows', () => {
     const result = checkGate('BC-01', { electricity: [], fuel: [], production: [] }, { period: '2026-11' });
