@@ -1,0 +1,143 @@
+/**
+ * Định nghĩa các loại Báo cáo AI (Đợt 1).
+ * Nội dung câu hỏi lấy nguyên văn từ docs/superpowers/specs/2026-12-04-ai-reports-design.md (Phần 3).
+ */
+
+const Q_DL = { text: 'Số liệu này tin được đến đâu?', basis: 'Mức chất lượng L1–L5, % có chứng từ, khoảng trống' };
+const Q_HD = { text: 'Nên làm gì trước trong 30 ngày tới?', basis: 'Tổng hợp các câu trước + khoảng trống' };
+
+function questions(prefix, items) {
+  return items.map((item, index) => ({ id: `${prefix}-Q${index + 1}`, text: item.text, basis: item.basis }));
+}
+
+const COMMON_NEVER = [
+  'Tuyên bố hồ sơ đạt chuẩn, tuân thủ, được chứng nhận hoặc đã thẩm tra',
+  'Đưa ra con số không có trong gói số liệu',
+  'Nêu tên người hoặc so sánh với doanh nghiệp khác'
+];
+
+const DEFINITIONS = [
+  {
+    code: 'BC-01',
+    title: 'Báo cáo carbon định kỳ',
+    shortTitle: 'Carbon định kỳ',
+    purpose: 'Kỳ này phát thải bao nhiêu, do đâu, có gì bất thường và nên làm gì.',
+    audience: 'Giám đốc nhà máy, phụ trách ESG/sản xuất — họp giao ban tháng hoặc quý.',
+    subject: 'company_or_facility',
+    params: [
+      { key: 'period', label: 'Kỳ báo cáo', type: 'period', required: true, help: 'Tháng (YYYY-MM) hoặc quý (YYYY-Q1…Q4).' },
+      { key: 'facilityName', label: 'Cơ sở', type: 'text', required: false, help: 'Để trống = toàn doanh nghiệp.' }
+    ],
+    questions: questions('BC01', [
+      { text: 'Tóm lại, kỳ này phát thải bao nhiêu và tăng hay giảm so với kỳ trước?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Nguồn nào phát thải nhiều nhất, và nguồn nào thay đổi nhiều nhất?', basis: 'Sheet Theo nguồn & Scope' },
+      { text: 'Phát thải tăng/giảm là do sản xuất nhiều/ít hơn, hay do dùng năng lượng hiệu quả hơn/kém hơn?', basis: 'Sheet Cường độ phát thải: phát thải so với sản lượng' },
+      { text: 'Có số liệu nào bất thường cần kiểm tra lại không?', basis: 'Các dòng vượt ngưỡng; chênh lệch hóa đơn và đồng hồ đo' },
+      { text: 'Cơ sở hoặc dây chuyền nào đang kéo phát thải lên?', basis: 'Sheet Theo cơ sở & quy trình' },
+      Q_DL,
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Gọi đây là báo cáo kiểm kê chính thức', 'Đưa ra con số dự báo không có trong gói số liệu'],
+    scopeNotes: [
+      'Báo cáo quản trị nội bộ theo kỳ, không thay thế báo cáo kiểm kê khí nhà kính chính thức.',
+      'Phạm vi gồm Scope 1 (nhiên liệu đốt tại cơ sở) và Scope 2 (điện mua vào) từ hóa đơn đã nhập.'
+    ],
+    references: ['GHG Protocol Corporate Standard', 'Hệ số phát thải lưới điện Việt Nam theo nguồn ghi trên từng hóa đơn']
+  },
+  {
+    code: 'BC-02',
+    title: 'Kiểm kê khí nhà kính cấp cơ sở (Mẫu 06)',
+    shortTitle: 'Mẫu 06 cấp cơ sở',
+    purpose: 'Hồ sơ kiểm kê KNK cấp cơ sở theo Mẫu 06 đã sẵn sàng để nộp/thẩm tra đến đâu.',
+    audience: 'Phụ trách môi trường của cơ sở thuộc danh mục phải kiểm kê — mỗi năm, trước hạn nộp.',
+    subject: 'facility',
+    params: [
+      { key: 'reportingYear', label: 'Năm kiểm kê', type: 'year', required: true },
+      { key: 'caseReference', label: 'Mã hồ sơ MRV', type: 'text', required: false, help: 'Để trống = hồ sơ mới nhất của năm.' }
+    ],
+    questions: questions('BC02', [
+      { text: 'Tóm lại, tổng phát thải năm của cơ sở là bao nhiêu và đã đủ dữ liệu để lập Mẫu 06 chưa?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Mục nào trong Mẫu 06 còn trống hoặc chưa có chứng từ?', basis: 'Sheet Mẫu 06 + Khoảng trống dữ liệu' },
+      { text: 'Năm nay chênh bao nhiêu so với năm trước, và có cần giải thích khi nộp không?', basis: 'So sánh năm (chỉ hỏi khi có dữ liệu năm trước)' },
+      { text: 'Hệ số phát thải đang dùng có đúng phiên bản hiện hành không, có hệ số nào là ước tính hoặc tự khai không?', basis: 'Sheet Hệ số phát thải & GWP' },
+      { text: 'Kế hoạch đo lường đã có và đã bao phủ hết các nguồn phát thải chưa?', basis: 'Sheet Kế hoạch đo lường đối chiếu với Nguồn phát thải' },
+      Q_DL,
+      { text: 'Cần làm gì để kịp hạn nộp?', basis: 'Tổng hợp các câu trước + khoảng trống' }
+    ]),
+    never: [...COMMON_NEVER, 'Nói hồ sơ hợp lệ hay đã đạt yêu cầu của cơ quan quản lý', 'Khẳng định cơ sở thuộc hoặc không thuộc diện bắt buộc kiểm kê'],
+    scopeNotes: [
+      'Đây là bản rà soát mức sẵn sàng đi kèm, không phải Mẫu 06 để nộp. Bản in Mẫu 06 xuất riêng và không chứa nội dung AI.',
+      'WeaveCarbon không nộp hồ sơ cho cơ quan quản lý và không thay thế đơn vị thẩm định.'
+    ],
+    references: ['Mẫu 06 — Thông tư 17/2022/TT-BTNMT', 'Thông tư 38/2023/TT-BCT', 'Nghị định 06/2022/NĐ-CP, 119/2025/NĐ-CP, 83/2026/NĐ-CP', 'Quyết định 13/2024/QĐ-TTg, 42/2026/QĐ-TTg']
+  },
+  {
+    code: 'BC-04',
+    title: 'Dấu chân carbon sản phẩm (PCF)',
+    shortTitle: 'PCF sản phẩm',
+    purpose: 'Mỗi sản phẩm phát thải bao nhiêu, phần nào gây ra và con số tin được đến đâu.',
+    audience: 'Kinh doanh (trả lời buyer), R&D, phụ trách ESG — khi buyer hỏi hoặc ra sản phẩm mới.',
+    subject: 'product',
+    params: [
+      { key: 'mode', label: 'Chế độ', type: 'select', required: true, options: [{ value: 'single', label: 'Một sản phẩm' }, { value: 'portfolio', label: 'Danh mục sản phẩm' }] },
+      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = sản phẩm phát thải cao nhất.' }
+    ],
+    questions: questions('BC04', [
+      { text: 'Tóm lại, sản phẩm này phát thải bao nhiêu trên mỗi đơn vị, giai đoạn nào chiếm nhiều nhất?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Nguyên liệu nào đóng góp nhiều nhất, và nếu thay thế thì giảm được khoảng bao nhiêu?', basis: 'Sheet Định mức nguyên liệu + kịch bản tính sẵn (nếu có)' },
+      { text: 'Con số này đã tính những gì và chưa tính những gì?', basis: 'Ranh giới, quy tắc cắt bỏ trong Nguồn & phương pháp' },
+      { text: 'So với lần tính trước, kết quả thay đổi vì sao?', basis: 'So sánh phiên bản tính' },
+      { text: 'Đã có thể gửi con số này cho buyer chưa, cần ghi chú gì kèm theo?', basis: 'Chất lượng dữ liệu, ranh giới, trạng thái xác minh' },
+      Q_DL,
+      Q_HD
+    ]),
+    portfolioQuestions: {
+      'BC04-Q1': 'Sản phẩm nào phát thải cao nhất trên mỗi kg?',
+      'BC04-Q2': 'Nhóm sản phẩm nào nên ưu tiên cải thiện trước?'
+    },
+    never: [...COMMON_NEVER, 'Gọi là PCF đã xác minh theo ISO 14067', 'So sánh với sản phẩm của đối thủ', 'Dùng các cụm carbon thấp, thân thiện môi trường'],
+    scopeNotes: [
+      'Ranh giới mặc định: từ nguyên liệu đến cổng nhà máy (cradle-to-gate) cộng vận chuyển và bao bì đã khai báo.',
+      'Kết quả chưa được bên độc lập xác minh theo ISO 14067.'
+    ],
+    references: ['ISO 14067:2018', 'GHG Protocol Product Standard']
+  },
+  {
+    code: 'BC-09',
+    title: 'Chất lượng dữ liệu & khoảng trống',
+    shortTitle: 'Chất lượng dữ liệu',
+    purpose: 'Dữ liệu đang thiếu ở đâu, chất lượng thế nào, ai cần bổ sung gì và trước hạn nào.',
+    audience: 'Người nhập liệu, phụ trách ESG — hằng tháng hoặc trước một báo cáo lớn.',
+    subject: 'company',
+    params: [
+      { key: 'purpose', label: 'Mục đích kiểm tra', type: 'select', required: true, options: [
+        { value: 'general', label: 'Chung' }, { value: 'mau06', label: 'Chuẩn bị Mẫu 06' },
+        { value: 'pcf', label: 'Chuẩn bị PCF' }, { value: 'buyer', label: 'Chuẩn bị gói cho buyer' }
+      ] },
+      { key: 'asOf', label: 'Tính đến ngày', type: 'date', required: false, help: 'Để trống = hôm nay.' }
+    ],
+    questions: questions('BC09', [
+      { text: 'Tóm lại, dữ liệu hiện đủ và tốt đến mức nào?', basis: 'Sheet Tổng quan, Chất lượng dữ liệu' },
+      { text: 'Khoảng trống nào ảnh hưởng lớn nhất đến kết quả phát thải?', basis: 'Khoảng trống rủi ro cao gắn với nguồn lớn' },
+      { text: 'Việc nào đã quá hạn hoặc sắp đến hạn?', basis: 'Sheet Khoảng trống: hạn, trạng thái' },
+      { text: 'Dữ liệu nào đang dùng số ước tính hoặc tự khai mà có thể thay bằng số thực tế?', basis: 'Trạng thái ước tính / tự khai' },
+      { text: 'So với tháng trước, chất lượng dữ liệu tốt lên hay xấu đi?', basis: 'So sánh kỳ (tính sẵn)' },
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER],
+    scopeNotes: ['Báo cáo nội bộ về độ đầy đủ và chất lượng dữ liệu; không đánh giá tính hợp pháp của hồ sơ.'],
+    references: ['Thang chất lượng dữ liệu WeaveCarbon L1–L5 (5 tiêu chí: thời gian, địa lý, công nghệ, độ đầy đủ, độ tin cậy)']
+  }
+].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', ...definition }));
+
+const BY_CODE = new Map(DEFINITIONS.map((definition) => [definition.code, definition]));
+
+function listDefinitions() {
+  return DEFINITIONS;
+}
+
+function getDefinition(code) {
+  return BY_CODE.get(String(code || '').toUpperCase()) || null;
+}
+
+module.exports = { listDefinitions, getDefinition };

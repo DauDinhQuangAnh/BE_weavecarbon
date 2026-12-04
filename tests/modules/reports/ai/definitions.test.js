@@ -1,0 +1,73 @@
+const { listDefinitions, getDefinition } = require('../../../../src/modules/reports/ai/definitions');
+const { sha256Hex, canonicalJson } = require('../../../../src/modules/reports/ai/hash');
+const { getSampleSource } = require('../../../../src/modules/reports/ai/sampleSources');
+
+describe('AI report definitions', () => {
+  test('exposes exactly the four wave-1 reports in catalog order', () => {
+    expect(listDefinitions().map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-04', 'BC-09']);
+  });
+
+  test('question ids follow the spec numbering', () => {
+    const ids = (code) => getDefinition(code).questions.map((q) => q.id);
+    expect(ids('BC-01')).toEqual(['BC01-Q1', 'BC01-Q2', 'BC01-Q3', 'BC01-Q4', 'BC01-Q5', 'BC01-Q6', 'BC01-Q7']);
+    expect(ids('BC-02')).toHaveLength(7);
+    expect(ids('BC-04')).toHaveLength(7);
+    expect(ids('BC-09')).toEqual(['BC09-Q1', 'BC09-Q2', 'BC09-Q3', 'BC09-Q4', 'BC09-Q5', 'BC09-Q6']);
+  });
+
+  test('question texts are copied from the spec cards', () => {
+    expect(getDefinition('BC-01').questions[2].text).toBe(
+      'Phát thải tăng/giảm là do sản xuất nhiều/ít hơn, hay do dùng năng lượng hiệu quả hơn/kém hơn?'
+    );
+    expect(getDefinition('BC-02').questions[6].text).toBe('Cần làm gì để kịp hạn nộp?');
+    expect(getDefinition('BC-04').questions[4].text).toBe('Đã có thể gửi con số này cho buyer chưa, cần ghi chú gì kèm theo?');
+    expect(getDefinition('BC-09').questions[0].text).toBe('Tóm lại, dữ liệu hiện đủ và tốt đến mức nào?');
+  });
+
+  test('every definition carries versions, params and forbidden claims', () => {
+    for (const d of listDefinitions()) {
+      expect(d.version).toBe('1.0.0');
+      expect(d.questionSetVersion).toBe('1.0.0');
+      expect(d.params.length).toBeGreaterThan(0);
+      expect(d.never.length).toBeGreaterThan(0);
+    }
+  });
+
+  test('unknown code returns null', () => {
+    expect(getDefinition('BC-99')).toBeNull();
+  });
+});
+
+describe('hashing', () => {
+  test('canonical hash ignores key order', () => {
+    expect(sha256Hex({ b: 1, a: { d: 2, c: 3 } })).toBe(sha256Hex({ a: { c: 3, d: 2 }, b: 1 }));
+    expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
+  });
+
+  test('hash is 64 hex chars and changes with content', () => {
+    expect(sha256Hex({ a: 1 })).toMatch(/^[a-f0-9]{64}$/);
+    expect(sha256Hex({ a: 1 })).not.toBe(sha256Hex({ a: 2 }));
+  });
+});
+
+describe('sample sources', () => {
+  test.each(['BC-01', 'BC-02', 'BC-04', 'BC-09'])('%s sample is flagged as sample data', (code) => {
+    const source = getSampleSource(code, {});
+    expect(source.isSample).toBe(true);
+    expect(source.company.name).toBe('Công ty Dệt May Mẫu (DEMO)');
+  });
+
+  test('BC-01 sample covers 13 months of electricity and fuel', () => {
+    const s = getSampleSource('BC-01', {});
+    const months = new Set(s.electricity.map((r) => r.billing_period));
+    expect(months.size).toBe(13);
+    expect(s.fuel.length).toBeGreaterThanOrEqual(13);
+    expect(new Set(s.electricity.map((r) => r.facility_name)).size).toBe(2);
+  });
+
+  test('BC-09 sample has mixed gap statuses', () => {
+    const s = getSampleSource('BC-09', {});
+    expect(s.dataGaps).toHaveLength(8);
+    expect(new Set(s.dataGaps.map((g) => g.current_status)).size).toBeGreaterThanOrEqual(4);
+  });
+});

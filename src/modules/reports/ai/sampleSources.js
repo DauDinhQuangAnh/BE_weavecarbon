@@ -1,0 +1,213 @@
+/**
+ * Dữ liệu mẫu cho Báo cáo AI. Dùng khi người dùng bật "Dùng dữ liệu mẫu" và để tạo file demo.
+ * Mọi số liệu là mô phỏng, có cấu trúc giống hệt dữ liệu đọc từ database (xem dbSources.js).
+ */
+
+const COMPANY = Object.freeze({ name: 'Công ty Dệt May Mẫu (DEMO)' });
+const GRID_EF = 0.6592; // kg CO2e/kWh, nguồn ghi trên hóa đơn mẫu
+const GRID_EF_SOURCE = 'Hệ số lưới điện VN 2023 (mẫu)';
+const FUEL_EF = { diesel: 2.68, lpg: 1.51 };
+
+function round(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function monthList(endMonth, count) {
+  const [year, month] = endMonth.split('-').map(Number);
+  const result = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const d = new Date(Date.UTC(year, month - 1 - i, 1));
+    result.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  return result;
+}
+
+const SAMPLE_END_MONTH = '2026-11';
+
+function bc01Sample() {
+  const months = monthList(SAMPLE_END_MONTH, 13);
+  const electricity = [];
+  const fuel = [];
+  const production = [];
+  months.forEach((period, index) => {
+    const seasonal = 1 + 0.04 * Math.sin(index / 2);
+    const isLast = index === months.length - 1;
+    const facilities = [
+      { name: 'Nhà máy may Bình Dương', base: 182000 },
+      // Tháng cuối xưởng nhuộm tăng mạnh để báo cáo có điểm bất thường thật để phân tích.
+      { name: 'Xưởng nhuộm Long An', base: isLast ? 158000 : 121000 }
+    ];
+    facilities.forEach((facility, fIndex) => {
+      const kwh = Math.round(facility.base * seasonal);
+      electricity.push({
+        id: `sample-el-${period}-${fIndex}`,
+        facility_name: facility.name,
+        billing_period: period,
+        kwh,
+        emission_factor_kg_per_kwh: GRID_EF,
+        emission_factor_source: GRID_EF_SOURCE,
+        scope2_co2e_kg: round(kwh * GRID_EF),
+        status: index < 10 ? 'verified' : 'pending',
+        evidence_document_id: index === 11 && fIndex === 1 ? null : `sample-ev-el-${period}-${fIndex}`
+      });
+    });
+    const dieselLiters = Math.round(2100 * seasonal);
+    fuel.push({
+      id: `sample-fu-${period}-d`, billing_period: period, fuel_type: 'diesel', quantity_liters: dieselLiters,
+      emission_factor_kg_per_liter: FUEL_EF.diesel, scope1_co2e_kg: round(dieselLiters * FUEL_EF.diesel),
+      status: 'verified', evidence_document_id: `sample-ev-fu-${period}-d`
+    });
+    if (index % 3 === 0) {
+      const lpgLiters = 900;
+      fuel.push({
+        id: `sample-fu-${period}-l`, billing_period: period, fuel_type: 'lpg', quantity_liters: lpgLiters,
+        emission_factor_kg_per_liter: FUEL_EF.lpg, scope1_co2e_kg: round(lpgLiters * FUEL_EF.lpg),
+        status: 'pending', evidence_document_id: null
+      });
+    }
+    production.push({ period, quantity: Math.round(410000 * seasonal * (isLast ? 1.05 : 1)), unit: 'sản phẩm' });
+  });
+  return {
+    electricity, fuel, production,
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'Điện — Nhà máy may Bình Dương', data_quality_level: 'L4', overall_score: 4.1 },
+      { subject_type: 'activity', subject_reference: 'Điện — Xưởng nhuộm Long An', data_quality_level: 'L3', overall_score: 3.4 },
+      { subject_type: 'activity', subject_reference: 'Nhiên liệu diesel', data_quality_level: 'L4', overall_score: 3.9 },
+      { subject_type: 'activity', subject_reference: 'LPG', data_quality_level: 'L2', overall_score: 2.3 }
+    ],
+    dataGaps: [
+      { data_group: 'Chứng từ LPG', current_status: 'missing', risk_level: 'medium', required_action: 'Tải hóa đơn LPG các tháng có tiêu thụ', deadline: '2026-12-15' },
+      { data_group: 'Hóa đơn điện tháng 10 — Xưởng nhuộm Long An', current_status: 'missing', risk_level: 'high', required_action: 'Tải hóa đơn điện bản gốc', deadline: '2026-12-10' }
+    ]
+  };
+}
+
+function bc02Sample() {
+  const sources = [
+    { sourceReference: 'S1-DIESEL', facilityReference: 'FAC-LA', scope: 'scope1', description: 'Đốt dầu diesel cho lò hơi', quantity: 25400, unit: 'lít', factorValue: 2.68, factorUnit: 'kg CO2e/lít', factorSource: 'IPCC 2006 / hệ số mẫu', factorVersion: '2024', factorType: 'published', calculatedCo2eKg: 68072, evidenceIds: ['sample-ev-1'] },
+    { sourceReference: 'S1-LPG', facilityReference: 'FAC-LA', scope: 'scope1', description: 'Đốt LPG cho máy sấy', quantity: 3600, unit: 'lít', factorValue: 1.51, factorUnit: 'kg CO2e/lít', factorSource: 'Tự khai của nhà cung cấp', factorVersion: '2022', factorType: 'self_declared', calculatedCo2eKg: 5436, evidenceIds: [] },
+    { sourceReference: 'S2-GRID', facilityReference: 'FAC-LA', scope: 'scope2', description: 'Điện mua từ lưới', quantity: 1498000, unit: 'kWh', factorValue: 0.6592, factorUnit: 'kg CO2e/kWh', factorSource: 'Hệ số lưới điện VN', factorVersion: '2023', factorType: 'published', calculatedCo2eKg: 987482, evidenceIds: ['sample-ev-2', 'sample-ev-3'] }
+  ];
+  return {
+    reportingYear: 2025,
+    case: {
+      case_reference: 'MRV-LA-2025', revision: 2, facility_name: 'Xưởng nhuộm Long An', facility_reference: 'FAC-LA',
+      sector: 'industry_trade', applicability_status: 'confirmed_listed', listing_reference: 'Danh mục cơ sở phải kiểm kê (mẫu)',
+      assessment_date: '2026-10-02'
+    },
+    plan: {
+      plan_reference: 'PLAN-LA-2025', revision: 1,
+      source_map: [
+        { sourceReference: 'S1-DIESEL', scope: 'scope1', method: 'Hóa đơn mua nhiên liệu' },
+        { sourceReference: 'S2-GRID', scope: 'scope2', method: 'Hóa đơn điện EVN' }
+      ],
+      methodology: { approach: 'Tính theo dữ liệu hoạt động × hệ số phát thải' },
+      qaqc_plan: { checks: ['Đối chiếu hóa đơn với sổ kho'] },
+      uncertainty_plan: {}
+    },
+    inventory: {
+      inventory_reference: 'INV-2025', revision: 3, automated_status: 'needs_information',
+      result_snapshot: {
+        automatedStatus: 'needs_information',
+        totals: { scope1KgCo2e: 73508, scope2LocationBasedKgCo2e: 987482, scope2MarketBasedKgCo2e: null, grossScope1AndLocationScope2KgCo2e: 1060990 },
+        sources,
+        findings: [{ code: 'GHG_SOURCE_EVIDENCE_MISSING', severity: 'blocker', message: 'Nguồn S1-LPG chưa có chứng từ.' }],
+        missingInputs: ['S1-LPG evidence']
+      }
+    },
+    previousInventory: { reportingYear: 2024, totals: { scope1KgCo2e: 70120, scope2LocationBasedKgCo2e: 901300, grossScope1AndLocationScope2KgCo2e: 971420 } },
+    filing: { readiness_status: 'needs_information', blockers: ['MRV_INVENTORY_BLOCKERS', 'MRV_DQL_GATE_FAILED'], template_version: 'VN-MRV-INTERNAL-1', created_at: '2026-11-20T03:00:00.000Z' },
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'S1-DIESEL', data_quality_level: 'L4', overall_score: 4.0 },
+      { subject_type: 'activity', subject_reference: 'S1-LPG', data_quality_level: 'L2', overall_score: 2.2 },
+      { subject_type: 'activity', subject_reference: 'S2-GRID', data_quality_level: 'L4', overall_score: 4.3 }
+    ],
+    evidence: [
+      { id: 'sample-ev-1', name: 'Hóa đơn diesel 2025', type: 'fuel_invoice', status: 'verified' },
+      { id: 'sample-ev-2', name: 'Hóa đơn điện Q1–Q2/2025', type: 'electricity_bill', status: 'verified' },
+      { id: 'sample-ev-3', name: 'Hóa đơn điện Q3–Q4/2025', type: 'electricity_bill', status: 'pending' }
+    ]
+  };
+}
+
+function bc04Sample() {
+  const products = [
+    { id: 'sample-p1', sku: 'AT-COT-01', name: 'Áo thun cotton', category: 'Áo', weight_kg: 0.22, materials_co2e: 3.1, production_co2e: 0.95, transport_co2e: 0.42, packaging_co2e: 0.08, data_confidence_score: 72,
+      materials: [{ materialType: 'cotton', percentage: 95, source: 'imported', certifications: [] }, { materialType: 'elastane', percentage: 5, source: 'imported', certifications: [] }],
+      previous: { version: 2, calculated_at: '2026-08-10T02:00:00.000Z', total_co2e: 4.82, materials_co2e: 3.1, production_co2e: 1.22, transport_co2e: 0.42, packaging_co2e: 0.08 } },
+    { id: 'sample-p2', sku: 'QJ-DEN-02', name: 'Quần jean denim', category: 'Quần', weight_kg: 0.65, materials_co2e: 6.4, production_co2e: 2.3, transport_co2e: 0.61, packaging_co2e: 0.12, data_confidence_score: 58,
+      materials: [{ materialType: 'cotton', percentage: 98, source: 'imported', certifications: [] }, { materialType: 'elastane', percentage: 2, source: 'imported', certifications: [] }],
+      previous: null },
+    { id: 'sample-p3', sku: 'AK-RPET-03', name: 'Áo khoác polyester tái chế', category: 'Áo khoác', weight_kg: 0.48, materials_co2e: 2.9, production_co2e: 1.1, transport_co2e: 0.55, packaging_co2e: 0.1, data_confidence_score: 81,
+      materials: [{ materialType: 'recycled_polyester', percentage: 100, source: 'imported', certifications: ['grs'] }],
+      previous: null }
+  ].map((p) => ({
+    ...p,
+    status: 'active',
+    total_co2e: round(p.materials_co2e + p.production_co2e + p.transport_co2e + p.packaging_co2e, 4),
+    snapshot: { version: p.previous ? 3 : 1, calculated_at: '2026-11-18T02:00:00.000Z', methodology_version: 'weavecarbon-pcf-2026.1', factor_registry_version: 'factors-v1', gwp_basis: 'IPCC AR6 GWP100', engine_version: 'engine-v1' }
+  }));
+  return {
+    products,
+    // Kịch bản do hệ thống tính sẵn (không phải AI): thay cotton thường bằng cotton hữu cơ theo hệ số mẫu.
+    scenarios: [{ productId: 'sample-p1', label: 'Thay 95% cotton thường bằng cotton hữu cơ', newMaterialsCo2e: 2.15 }],
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'BOM áo thun cotton', data_quality_level: 'L3', overall_score: 3.3 },
+      { subject_type: 'emission_factor', subject_reference: 'Hệ số cotton (thứ cấp)', data_quality_level: 'L3', overall_score: 3.0 }
+    ],
+    dataGaps: [
+      { data_group: 'Dữ liệu năng lượng nhà cung cấp vải', current_status: 'proxy', risk_level: 'medium', required_action: 'Xin số liệu điện/hơi của nhà máy dệt', deadline: '2027-01-15' }
+    ]
+  };
+}
+
+function bc09Sample() {
+  return {
+    asOf: '2026-12-04',
+    dataGaps: [
+      { data_group: 'Hóa đơn điện tháng 10 — Xưởng nhuộm Long An', required_for_audit: true, current_status: 'missing', risk_level: 'high', required_action: 'Tải hóa đơn điện bản gốc', owner: 'Phòng Kế toán', deadline: '2026-11-30', regulation_tag: 'mau06', created_at: '2026-11-02' },
+      { data_group: 'Chứng từ LPG 2025', required_for_audit: true, current_status: 'missing', risk_level: 'medium', required_action: 'Tải hóa đơn LPG', owner: 'Phòng Mua hàng', deadline: '2026-12-15', regulation_tag: 'mau06', created_at: '2026-10-20' },
+      { data_group: 'Hệ số LPG', required_for_audit: true, current_status: 'self_declared', risk_level: 'medium', required_action: 'Thay bằng hệ số công bố chính thức', owner: 'Phụ trách ESG', deadline: '2026-12-20', regulation_tag: 'mau06', created_at: '2026-10-20' },
+      { data_group: 'Năng lượng nhà cung cấp vải', required_for_audit: false, current_status: 'proxy', risk_level: 'medium', required_action: 'Gửi yêu cầu số liệu cho nhà cung cấp', owner: 'Phòng Mua hàng', deadline: '2027-01-15', regulation_tag: 'pcf', created_at: '2026-11-25' },
+      { data_group: 'Định mức BOM quần jean', required_for_audit: false, current_status: 'uploaded', risk_level: 'low', required_action: 'Phòng kỹ thuật xác nhận định mức', owner: 'Phòng Kỹ thuật', deadline: '2026-12-08', regulation_tag: 'pcf', created_at: '2026-11-28' },
+      { data_group: 'Vận đơn lô hàng tháng 11', required_for_audit: false, current_status: 'uploaded', risk_level: 'low', required_action: 'Đối chiếu khối lượng với phiếu đóng gói', owner: 'Phòng Xuất nhập khẩu', deadline: '2026-12-12', regulation_tag: 'buyer', created_at: '2026-11-30' },
+      { data_group: 'Đồng hồ điện xưởng nhuộm', required_for_audit: true, current_status: 'verified', risk_level: 'low', required_action: 'Không cần', owner: 'Phòng Kỹ thuật', deadline: null, regulation_tag: 'mau06', created_at: '2026-09-10' },
+      { data_group: 'Kế hoạch giám sát 2025', required_for_audit: true, current_status: 'verified', risk_level: 'low', required_action: 'Không cần', owner: 'Phụ trách ESG', deadline: null, regulation_tag: 'mau06', created_at: '2026-09-15' }
+    ],
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'Điện — Nhà máy may Bình Dương', data_quality_level: 'L4', overall_score: 4.1, temporal_score: 5, geographic_score: 4, technological_score: 4, completeness_score: 4, reliability_score: 4, completeness_percent: 96, created_at: '2026-11-20' },
+      { subject_type: 'activity', subject_reference: 'Điện — Xưởng nhuộm Long An', data_quality_level: 'L3', overall_score: 3.4, temporal_score: 4, geographic_score: 4, technological_score: 3, completeness_score: 3, reliability_score: 3, completeness_percent: 83, created_at: '2026-11-20' },
+      { subject_type: 'activity', subject_reference: 'Nhiên liệu diesel', data_quality_level: 'L4', overall_score: 3.9, temporal_score: 4, geographic_score: 4, technological_score: 4, completeness_score: 4, reliability_score: 4, completeness_percent: 100, created_at: '2026-11-21' },
+      { subject_type: 'activity', subject_reference: 'LPG', data_quality_level: 'L2', overall_score: 2.3, temporal_score: 3, geographic_score: 2, technological_score: 2, completeness_score: 2, reliability_score: 2, completeness_percent: 40, created_at: '2026-11-21' },
+      { subject_type: 'emission_factor', subject_reference: 'Hệ số LPG', data_quality_level: 'L2', overall_score: 2.0, temporal_score: 2, geographic_score: 2, technological_score: 2, completeness_score: 2, reliability_score: 2, completeness_percent: 100, created_at: '2026-11-22' },
+      { subject_type: 'activity', subject_reference: 'BOM áo thun cotton', data_quality_level: 'L3', overall_score: 3.3, temporal_score: 4, geographic_score: 3, technological_score: 3, completeness_score: 3, reliability_score: 3, completeness_percent: 90, created_at: '2026-11-23' }
+    ],
+    previousDqlRows: [
+      { subject_type: 'activity', subject_reference: 'Điện — Nhà máy may Bình Dương', data_quality_level: 'L4', overall_score: 4.0 },
+      { subject_type: 'activity', subject_reference: 'Điện — Xưởng nhuộm Long An', data_quality_level: 'L3', overall_score: 3.2 },
+      { subject_type: 'activity', subject_reference: 'Nhiên liệu diesel', data_quality_level: 'L3', overall_score: 3.5 },
+      { subject_type: 'activity', subject_reference: 'LPG', data_quality_level: 'L2', overall_score: 2.3 }
+    ],
+    evidence: [
+      { document_name: 'Hóa đơn điện T11 — Long An', evidence_type: 'electricity_bill', status: 'pending', uploaded_at: '2026-12-01' },
+      { document_name: 'Giấy kiểm định đồng hồ điện', evidence_type: 'calibration_certificate', status: 'verified', valid_from: '2025-12-20', uploaded_at: '2025-12-21' },
+      { document_name: 'Hóa đơn diesel T11', evidence_type: 'fuel_invoice', status: 'pending', uploaded_at: '2026-12-02' }
+    ],
+    factors: [
+      { name: 'Điện lưới quốc gia', value: 0.6592, unit: 'kg CO2e/kWh', source: 'Hệ số lưới điện VN', version: '2023', type: 'published' },
+      { name: 'Dầu diesel', value: 2.68, unit: 'kg CO2e/lít', source: 'IPCC 2006', version: '2024', type: 'published' },
+      { name: 'LPG', value: 1.51, unit: 'kg CO2e/lít', source: 'Tự khai của nhà cung cấp', version: '2022', type: 'self_declared' }
+    ]
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-04': bc04Sample, 'BC-09': bc09Sample };
+
+function getSampleSource(code, params = {}) {
+  const build = BUILDERS[code];
+  if (!build) return null;
+  return { isSample: true, company: { ...COMPANY }, params: { ...params }, ...build(params) };
+}
+
+module.exports = { getSampleSource, SAMPLE_END_MONTH };

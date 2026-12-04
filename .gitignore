@@ -23,3 +23,4 @@ restore-drills/
 output/
 tmp/
 .npmrc
+.superpowers/
