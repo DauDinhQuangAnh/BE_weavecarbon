@@ -135,6 +135,17 @@ describe('durable operational queue', () => {
     expect(generate).toHaveBeenCalledWith('report-1', 'bundle-1', 'company-1');
   });
 
+  test('dispatches AI report work with its phase', async () => {
+    const runReport = jest.fn().mockResolvedValue(undefined);
+    const queue = createReportJobQueue({
+      repository: repositoryStub(),
+      loadAiReportService: () => ({ runReport })
+    });
+
+    await queue._runTask({ type: 'ai_report', reportId: 'report-1', companyId: 'company-1', phase: 'assess', idempotencyKey: 'k' });
+    expect(runReport).toHaveBeenCalledWith('report-1', 'company-1', { phase: 'assess' });
+  });
+
   test('marks a shipment export document failed when retries are exhausted', async () => {
     const failure = new Error('xlsx renderer failed');
     const markDocumentFailed = jest.fn().mockResolvedValue(undefined);

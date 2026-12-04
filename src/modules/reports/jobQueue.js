@@ -24,7 +24,8 @@ class ReportJobQueue {
     loadExportMarketsService = () => require('../shared/exportMarkets'),
     loadExportShipmentService = () => require('../shared/exportShipment'),
     loadEvidenceProcessor = () => require('../shared/evidenceProcessor'),
-    loadProductsService = () => require('../shared/productsService')
+    loadProductsService = () => require('../shared/productsService'),
+    loadAiReportService = () => require('./ai/service').getAiReportService()
   } = {}) {
     this.repository = repository;
     this.concurrency = concurrency;
@@ -41,6 +42,7 @@ class ReportJobQueue {
     this.loadExportShipmentService = loadExportShipmentService;
     this.loadEvidenceProcessor = loadEvidenceProcessor;
     this.loadProductsService = loadProductsService;
+    this.loadAiReportService = loadAiReportService;
     this.active = new Set();
     this.timer = null;
     this.initPromise = null;
@@ -204,6 +206,9 @@ class ReportJobQueue {
         return this.loadProductsService().bulkImport(
           task.companyId, task.userId, task.rows, task.saveMode
         );
+      case 'ai_report':
+        await this.loadAiReportService().runReport(task.reportId, task.companyId, { phase: task.phase || 'full' });
+        return;
       case 'manual_report':
         await this.loadReportsService()._generateRealReport(task.reportId, task.companyId);
         return;

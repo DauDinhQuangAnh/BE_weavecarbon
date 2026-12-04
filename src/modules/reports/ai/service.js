@@ -1,0 +1,278 @@
+/**
+ * Điều phối Báo cáo AI: tạo (B1), chạy nền qua operational_jobs (B2–B8), đánh giá lại, đánh dấu đã xem, tải file.
+ */
+const { getDefinition, listDefinitions } = require('./definitions');
+const { checkGate, buildSnapshot } = require('./builders');
+const { getSampleSource } = require('./sampleSources');
+const { loadSource: loadDbSource } = require('./dbSources');
+const { buildWorkbook } = require('./xlsx');
+const { buildDataPack } = require('./dataPack');
+const { runAssessment, AiUnavailableError } = require('./provider');
+const { renderPdf } = require('./pdf');
+const { sha256Hex } = require('./hash');
+const { createPgRepository, createMemoryRepository } = require('./repository');
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const PDF_MIME = 'application/pdf';
+const TERMINAL = new Set(['completed', 'partial', 'failed']);
+
+function blocked(code, message) {
+  return { blocked: true, code, message };
+}
+
+/** Kiểm tra và chuẩn hóa tham số theo loại báo cáo. */
+function normalizeParams(code, raw = {}) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  switch (code) {
+    case 'BC-01': {
+      const period = String(p.period || '').trim().toUpperCase();
+      if (period && !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) && !/^\d{4}-Q[1-4]$/.test(period)) {
+        return { error: 'Kỳ báo cáo phải có dạng YYYY-MM (tháng) hoặc YYYY-Q1…Q4 (quý).' };
+      }
+      const facilityName = String(p.facilityName || '').trim().slice(0, 200);
+      return { value: { ...(period ? { period } : {}), ...(facilityName ? { facilityName } : {}) } };
+    }
+    case 'BC-02': {
+      const year = Number(p.reportingYear);
+      if (!Number.isInteger(year) || year < 2020 || year > 2100) return { error: 'Năm kiểm kê là bắt buộc (2020–2100).' };
+      const caseReference = String(p.caseReference || '').trim().slice(0, 120);
+      return { value: { reportingYear: year, ...(caseReference ? { caseReference } : {}) } };
+    }
+    case 'BC-04': {
+      const mode = p.mode === 'portfolio' ? 'portfolio' : 'single';
+      const productId = String(p.productId || '').trim();
+      return { value: { mode, ...(productId ? { productId } : {}) } };
+    }
+    case 'BC-09': {
+      const purpose = ['general', 'mau06', 'pcf', 'buyer'].includes(p.purpose) ? p.purpose : 'general';
+      const asOf = String(p.asOf || '').trim();
+      if (asOf && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return { error: 'Ngày tính đến phải có dạng YYYY-MM-DD.' };
+      return { value: { purpose, ...(asOf ? { asOf } : {}) } };
+    }
+    default:
+      return { error: 'Loại báo cáo không tồn tại.' };
+  }
+}
+
+function asciiSlug(text) {
+  return String(text || '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function publicReport(row) {
+  if (!row) return null;
+  const guard = row.guard_result || null;
+  return {
+    id: row.id,
+    code: row.definition_code,
+    title: row.title,
+    status: row.status,
+    params: row.params || {},
+    useSample: Boolean(row.use_sample),
+    periodLabel: row.period_label || null,
+    subjectLabel: row.subject_label || null,
+    errorCode: row.error_code || null,
+    errorMessage: row.error_message || null,
+    hasXlsx: Boolean(row.has_xlsx),
+    hasPdf: Boolean(row.has_pdf),
+    aiProvider: row.ai_provider || null,
+    aiModel: row.ai_model || null,
+    removedAnswers: guard && Array.isArray(guard.removed) ? guard.removed.length : 0,
+    reviewedBy: row.reviewed_by_name || null,
+    reviewedAt: row.reviewed_at || null,
+    definitionVersion: row.definition_version,
+    questionSetVersion: row.question_set_version,
+    snapshotSha256: row.snapshot_sha256 || null,
+    createdAt: row.created_at,
+    completedAt: row.completed_at || null
+  };
+}
+
+function defaultProvider() {
+  return process.env.AI_REPORTS_PROVIDER === 'sample' ? 'sample' : 'gemini';
+}
+
+function createAiReportService({
+  repository,
+  queue,
+  db,
+  loadSource = loadDbSource,
+  assessmentRunner = runAssessment,
+  providerFor = defaultProvider,
+  now = () => new Date(),
+  log = null
+} = {}) {
+  async function resolveSource(code, companyId, params, useSample) {
+    if (useSample) {
+      const source = getSampleSource(code, params);
+      const gate = checkGate(code, source, params);
+      return gate.ok ? { ok: true, source } : gate;
+    }
+    return loadSource(db, code, companyId, params);
+  }
+
+  async function enqueue(task) {
+    if (!queue) return;
+    await queue.enqueueWithReceipt(task);
+  }
+
+  async function renderAndStore(row, definition, snapshot, assessmentResult) {
+    const pdf = await renderPdf(definition, snapshot, assessmentResult.assessment, {
+      reportId: row.id, snapshotSha256: row.snapshot_sha256, provider: assessmentResult.provider, model: assessmentResult.model,
+      createdAt: row.created_at, reviewedBy: row.reviewed_by_name, reviewedAt: row.reviewed_at
+    });
+    return { pdf, pdf_sha256: sha256Hex(pdf) };
+  }
+
+  async function assessPhase(row, definition, snapshot, { force = false } = {}) {
+    await repository.update(row.id, row.company_id, { status: 'assessing' });
+    const dataPack = buildDataPack(definition, snapshot);
+    let result = null;
+    if (!force) {
+      const reusable = await repository.findReusable(row.company_id, definition.code, row.snapshot_sha256, definition.questionSetVersion, row.id);
+      if (reusable) {
+        result = { assessment: reusable.assessment, guard: reusable.guard_result, provider: reusable.ai_provider, model: reusable.ai_model, promptSha256: reusable.prompt_sha256 };
+      }
+    }
+    try {
+      if (!result) result = await assessmentRunner({ definition, dataPack, provider: providerFor(row) });
+    } catch (error) {
+      const unavailable = error instanceof AiUnavailableError;
+      if (log && !unavailable) log.error({ err: error, reportId: row.id }, '[ai-reports] assessment failed');
+      await repository.update(row.id, row.company_id, {
+        status: 'partial', error_code: 'AI_UNAVAILABLE',
+        error_message: unavailable ? `Chưa tạo được đánh giá AI: ${error.message} File XLSX vẫn tải được; bấm "Tạo lại đánh giá" để thử lại.` : 'Chưa tạo được đánh giá AI do lỗi tạm thời. File XLSX vẫn tải được; bấm "Tạo lại đánh giá" để thử lại.',
+        pdf: null, pdf_sha256: null, completed_at: now()
+      });
+      return;
+    }
+    const guard = result.guard || { removed: [], removedRatio: 0, ok: true };
+    if (!guard.ok) {
+      await repository.update(row.id, row.company_id, {
+        status: 'partial', error_code: 'AI_GUARD_REJECTED', guard_result: guard, ai_provider: result.provider, ai_model: result.model,
+        error_message: 'Phần lớn câu trả lời của AI không qua được bước kiểm tra nên chưa xuất PDF. File XLSX vẫn tải được; bấm "Tạo lại đánh giá".',
+        pdf: null, pdf_sha256: null, completed_at: now()
+      });
+      return;
+    }
+    const files = await renderAndStore(row, definition, snapshot, result);
+    await repository.update(row.id, row.company_id, {
+      status: 'completed', error_code: null, error_message: null, assessment: result.assessment, guard_result: guard,
+      ai_provider: result.provider, ai_model: result.model, prompt_sha256: result.promptSha256, ...files, completed_at: now()
+    });
+  }
+
+  return {
+    listDefinitions: () => listDefinitions(),
+
+    async createReport(companyId, userId, { code, params, useSample } = {}) {
+      const definition = getDefinition(code);
+      if (!definition) return blocked('AI_REPORT_UNKNOWN', 'Loại báo cáo không tồn tại.');
+      const normalized = normalizeParams(definition.code, params);
+      if (normalized.error) return blocked('AI_REPORT_INVALID_PARAMS', normalized.error);
+      const gate = await resolveSource(definition.code, companyId, normalized.value, Boolean(useSample));
+      if (!gate.ok) return blocked(gate.code, gate.message);
+      const row = await repository.insert({
+        company_id: companyId, created_by: userId || null, definition_code: definition.code, definition_version: definition.version,
+        question_set_version: definition.questionSetVersion, params: normalized.value, use_sample: Boolean(useSample), title: definition.title
+      });
+      await enqueue({ type: 'ai_report', reportId: row.id, companyId, phase: 'full', idempotencyKey: `ai_report:${row.id}:full` });
+      return { report: publicReport(row) };
+    },
+
+    /** Chạy nền. phase 'full' = B2–B8; phase 'assess' = chỉ đánh giá lại từ snapshot đã lưu. */
+    async runReport(reportId, companyId, { phase = 'full', force = phase === 'assess' } = {}) {
+      const row = await repository.findById(reportId, companyId);
+      if (!row) return;
+      const definition = getDefinition(row.definition_code);
+      if (phase === 'assess' && row.snapshot) {
+        await assessPhase(row, definition, row.snapshot, { force });
+        return;
+      }
+      try {
+        await repository.update(row.id, companyId, { status: 'computing', error_code: null, error_message: null });
+        const loaded = await resolveSource(definition.code, companyId, row.params || {}, row.use_sample);
+        if (!loaded.ok) {
+          await repository.update(row.id, companyId, { status: 'failed', error_code: loaded.code, error_message: loaded.message, completed_at: now() });
+          return;
+        }
+        const snapshot = buildSnapshot(definition.code, loaded.source, row.params || {});
+        const snapshotSha256 = sha256Hex(snapshot);
+        const xlsx = await buildWorkbook(definition, snapshot, { reportId: row.id, snapshotSha256 });
+        const updated = await repository.update(row.id, companyId, {
+          status: 'data_ready', snapshot, snapshot_sha256: snapshotSha256, xlsx, xlsx_sha256: sha256Hex(xlsx),
+          period_label: snapshot.meta.periodLabel, subject_label: snapshot.meta.subjectLabel
+        });
+        await assessPhase({ ...row, ...updated, snapshot_sha256: snapshotSha256 }, definition, snapshot, { force });
+      } catch (error) {
+        if (log) log.error({ err: error, reportId }, '[ai-reports] report generation failed');
+        await repository.update(reportId, companyId, { status: 'failed', error_code: 'AI_REPORT_FAILED', error_message: 'Lỗi khi tính số liệu báo cáo. Vui lòng thử lại hoặc liên hệ hỗ trợ.', completed_at: now() });
+      }
+    },
+
+    async reassess(reportId, companyId) {
+      const row = await repository.findLight(reportId, companyId);
+      if (!row) return null;
+      if (!['partial', 'completed'].includes(row.status) || !row.snapshot_sha256) {
+        return blocked('AI_REPORT_NOT_READY', 'Chỉ đánh giá lại được báo cáo đã có số liệu.');
+      }
+      const updated = await repository.update(reportId, companyId, { status: 'assessing', error_code: null, error_message: null });
+      await enqueue({ type: 'ai_report', reportId, companyId, phase: 'assess', idempotencyKey: `ai_report:${reportId}:assess:${now().getTime()}` });
+      return { report: publicReport(updated) };
+    },
+
+    async markReviewed(reportId, companyId, { name } = {}) {
+      const clean = String(name || '').trim();
+      if (!clean || clean.length > 120) return blocked('AI_REPORT_INVALID_REVIEWER', 'Tên người xem phải có từ 1 đến 120 ký tự.');
+      const row = await repository.findById(reportId, companyId);
+      if (!row) return null;
+      const reviewedAt = now();
+      const patch = { reviewed_by_name: clean, reviewed_at: reviewedAt };
+      if (row.status === 'completed' && row.snapshot && row.assessment) {
+        const definition = getDefinition(row.definition_code);
+        Object.assign(patch, await renderAndStore({ ...row, reviewed_by_name: clean, reviewed_at: reviewedAt }, definition, row.snapshot, {
+          assessment: row.assessment, provider: row.ai_provider, model: row.ai_model
+        }));
+      }
+      const updated = await repository.update(reportId, companyId, patch);
+      return { report: publicReport(updated) };
+    },
+
+    async listReports(companyId, { limit = 50 } = {}) {
+      return (await repository.list(companyId, Math.min(Math.max(Number(limit) || 50, 1), 200))).map(publicReport);
+    },
+
+    async getReport(reportId, companyId) {
+      return publicReport(await repository.findLight(reportId, companyId));
+    },
+
+    async getFile(reportId, companyId, kind) {
+      if (!['xlsx', 'pdf'].includes(kind)) return null;
+      const row = await repository.findById(reportId, companyId);
+      if (!row || !row[kind]) return null;
+      const buffer = Buffer.isBuffer(row[kind]) ? row[kind] : Buffer.from(row[kind]);
+      const base = [row.definition_code, asciiSlug(row.period_label), row.use_sample ? 'DEMO' : null].filter(Boolean).join('_');
+      return { buffer, filename: `${base}.${kind}`, mime: kind === 'xlsx' ? XLSX_MIME : PDF_MIME };
+    },
+
+    isTerminal: (status) => TERMINAL.has(status)
+  };
+}
+
+let defaultService = null;
+
+/** Dịch vụ dùng thật: repository Postgres + hàng đợi operational_jobs. */
+function getAiReportService() {
+  if (!defaultService) {
+    const db = require('../../shared/database');
+    const logger = require('../../shared/logger');
+    const queue = {
+      enqueueWithReceipt: (task) => require('../jobQueue').enqueueWithReceipt(task)
+    };
+    defaultService = createAiReportService({ repository: createPgRepository(db), queue, db, log: logger });
+  }
+  return defaultService;
+}
+
+module.exports = { createAiReportService, createMemoryRepository, getAiReportService, normalizeParams, publicReport };
