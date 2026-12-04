@@ -1,0 +1,191 @@
+/**
+ * Bộ đánh giá "sample" — không gọi AI. Sinh câu trả lời theo quy tắc cố định từ gói số liệu.
+ * Dùng khi tạo file demo, khi chạy test, và khi bật AI_REPORTS_SAMPLE_PROVIDER=sample cho dữ liệu mẫu.
+ */
+
+function fmt(value, digits = 1) {
+  if (value === null || value === undefined) return '—';
+  return Number(value).toLocaleString('vi-VN', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+}
+
+function direction(pct) {
+  if (pct === null || pct === undefined) return null;
+  return pct >= 0 ? `tăng ${fmt(pct)}%` : `giảm ${fmt(Math.abs(pct))}%`;
+}
+
+function confidenceFrom(quality) {
+  const p = quality?.l3PlusPct;
+  if (p === null || p === undefined) return 'low';
+  return p >= 80 ? 'high' : (p >= 60 ? 'medium' : 'low');
+}
+
+function answer(questionId, conclusion, evidence, actions, status, confidence) {
+  return { question_id: questionId, conclusion, evidence, actions, status, confidence };
+}
+
+function qualityAnswer(id, pack) {
+  const q = pack.quality;
+  const parts = [];
+  if (q.l3PlusPct !== null) parts.push(`${fmt(q.l3PlusPct)}% dữ liệu đạt mức L3 trở lên`);
+  if (q.evidencePct !== null) parts.push(`${fmt(q.evidencePct)}% số liệu có chứng từ`);
+  const conclusion = parts.length ? `Tin được ở mức vừa phải: ${parts.join(', ')}.` : 'Chưa có đánh giá chất lượng dữ liệu cho phần này.';
+  const status = q.l3PlusPct === null ? 'missing' : (q.l3PlusPct >= 80 ? 'ok' : 'watch');
+  const gap = q.gaps[0];
+  return answer(id, conclusion, [{ text: `Còn ${q.gaps.length} khoảng trống dữ liệu`, ref: 'QUALITY' }],
+    gap ? [`${gap.action} (${gap.group})`] : [], status, confidenceFrom(q));
+}
+
+const RISK_ORDER = { Cao: 0, 'Trung bình': 1, Thấp: 2 };
+
+function actionAnswer(id, pack, extra = []) {
+  const gaps = [...pack.quality.gaps].sort((a, b) => (RISK_ORDER[a.risk] ?? 3) - (RISK_ORDER[b.risk] ?? 3));
+  const seen = new Set();
+  const actions = [...extra, ...gaps.map((g) => `${g.action} — ${g.group}`)]
+    .filter((a) => { const key = a.split(' — ')[0]; if (seen.has(key)) return false; seen.add(key); return true; })
+    .slice(0, 2);
+  return answer(id, actions.length ? 'Ưu tiên xử lý khoảng trống dữ liệu có ảnh hưởng cao trước.' : 'Không có việc gấp; tiếp tục cập nhật dữ liệu đúng hạn.',
+    [{ text: 'Danh sách khoảng trống dữ liệu', ref: 'QUALITY' }], actions, actions.length ? 'watch' : 'ok', confidenceFrom(pack.quality));
+}
+
+const table = (pack, key) => pack.tables.find((t) => t.key === key)?.rows || [];
+const kpi = (pack, id) => pack.kpis.find((k) => k.id === id);
+
+function bc01(pack) {
+  const total = kpi(pack, 'KPI-01');
+  const sources = table(pack, 'NGUON');
+  const top = sources[0];
+  const mover = [...sources].filter((s) => s.changePct !== null).sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))[0];
+  const intensity = table(pack, 'CUONGDO').find((r) => r.item === 'Cường độ phát thải');
+  const anomalies = table(pack, 'BATTHUONG');
+  const facility = table(pack, 'COSO')[0];
+  const change = direction(total.changePct);
+  const answers = [
+    answer('BC01-Q1', change ? `Kỳ này phát thải ${fmt(total.value)} tCO₂e, ${change} so với kỳ trước.` : `Kỳ này phát thải ${fmt(total.value)} tCO₂e; chưa có kỳ trước để so sánh.`,
+      [{ text: `Tổng phát thải ${fmt(total.value)} tCO₂e`, ref: 'KPI-01' }], [], total.status, 'high'),
+    answer('BC01-Q2', top ? `${top.source} lớn nhất, chiếm ${fmt(top.sharePct)}% tổng phát thải.` : 'Chưa có nguồn phát thải trong kỳ.',
+      [top && { text: `${top.source}: ${fmt(top.tco2e)} tCO₂e`, ref: top.ref }, mover && { text: `${mover.source} ${direction(mover.changePct)}`, ref: mover.ref }].filter(Boolean),
+      mover ? [`Rà soát nguyên nhân thay đổi của ${mover.source}`] : [], mover && Math.abs(mover.changePct) > 15 ? 'watch' : 'ok', 'high'),
+    intensity && intensity.current !== null && intensity.changePct !== null
+      ? answer('BC01-Q3', intensity.changePct > 0 ? `Cường độ phát thải ${direction(intensity.changePct)}, nên phần tăng không chỉ do sản lượng.` : `Cường độ phát thải ${direction(intensity.changePct)}, hiệu quả năng lượng đang tốt lên.`,
+        [{ text: `Cường độ ${fmt(intensity.current, 4)} kgCO₂e/sản phẩm`, ref: intensity.ref }],
+        intensity.changePct > 0 ? ['Kiểm tra lịch vận hành và hiệu suất thiết bị tiêu thụ điện lớn'] : [], intensity.changePct > 5 ? 'watch' : 'ok', 'medium')
+      : answer('BC01-Q3', 'Chưa đủ dữ liệu sản lượng để tách ảnh hưởng của sản lượng và hiệu quả năng lượng.', [{ text: 'Thiếu số liệu sản lượng', ref: 'QUALITY' }], ['Nhập sản lượng theo tháng'], 'missing', 'low'),
+    answer('BC01-Q4', anomalies.length ? `Có ${anomalies.length} điểm cần kiểm tra lại, nhiều nhất ở ${anomalies[0].item}.` : 'Không thấy điểm bất thường trong kỳ.',
+      anomalies.slice(0, 2).map((a) => ({ text: `${a.item}: ${a.kind}`, ref: a.ref })),
+      anomalies.length ? [`Đối chiếu số liệu ${anomalies[0].item} với chứng từ gốc`] : [], anomalies.length ? 'watch' : 'ok', 'medium'),
+    answer('BC01-Q5', facility ? `${facility.facility} có phát thải lớn nhất kỳ này (${fmt(facility.tco2e)} tCO₂e).` : 'Chưa có dữ liệu theo cơ sở.',
+      facility ? [{ text: `${facility.facility}: ${fmt(facility.tco2e)} tCO₂e`, ref: facility.ref }] : [], [], 'watch', 'medium'),
+    qualityAnswer('BC01-Q6', pack),
+    actionAnswer('BC01-Q7', pack, anomalies.length ? [`Kiểm tra số liệu ${anomalies[0].item}`] : [])
+  ];
+  return answers;
+}
+
+function bc02(pack) {
+  const total = kpi(pack, 'KPI-01');
+  const okGroups = kpi(pack, 'KPI-04');
+  const checklist = table(pack, 'MAU06');
+  const notOk = checklist.filter((c) => c.status !== 'Đủ');
+  const factors = table(pack, 'HESO').filter((f) => f.factorType !== 'Công bố chính thức');
+  const notInPlan = table(pack, 'KEHOACH').filter((p) => p.inPlan !== 'Có');
+  const change = direction(total.changePct);
+  return [
+    answer('BC02-Q1', `Tổng phát thải năm ${fmt(total.value)} tCO₂e; ${fmt(okGroups.value, 0)} nhóm nội dung Mẫu 06 đã đủ.`,
+      [{ text: `Tổng ${fmt(total.value)} tCO₂e`, ref: 'KPI-01' }, { text: `${fmt(okGroups.value, 0)} nhóm đủ`, ref: 'KPI-04' }], [], okGroups.status, 'medium'),
+    answer('BC02-Q2', notOk.length ? `Còn ${notOk.length} nhóm chưa đủ, gồm ${notOk[0].item.toLowerCase()}.` : 'Các nhóm nội dung đều đã có dữ liệu.',
+      notOk.slice(0, 3).map((c) => ({ text: `${c.item}: ${c.status}`, ref: c.ref })), notOk.length ? [notOk[0].note] : [], notOk.length ? 'risk' : 'ok', 'medium'),
+    change ? answer('BC02-Q3', `So với năm trước, phát thải ${change}; nên ghi rõ nguyên nhân khi nộp.`, [{ text: `Năm trước ${fmt(total.previous)} tCO₂e`, ref: 'KPI-01' }], [], Math.abs(total.changePct) > 5 ? 'watch' : 'ok', 'medium')
+      : answer('BC02-Q3', 'Chưa có dữ liệu năm trước để so sánh.', [{ text: 'Thiếu kiểm kê năm trước', ref: 'KPI-01' }], [], 'missing', 'low'),
+    answer('BC02-Q4', factors.length ? `Có ${factors.length} hệ số chưa phải loại công bố chính thức, cần thay trước khi nộp.` : 'Các hệ số đang dùng là loại công bố chính thức.',
+      factors.slice(0, 2).map((f) => ({ text: `${f.sourceReference}: ${f.factorType}`, ref: f.ref })), factors.length ? [`Thay hệ số của nguồn ${factors[0].sourceReference}`] : [], factors.length ? 'watch' : 'ok', 'medium'),
+    answer('BC02-Q5', notInPlan.length ? `Kế hoạch đo lường còn thiếu ${notInPlan.length} nguồn phát thải.` : 'Kế hoạch đo lường đã bao phủ mọi nguồn phát thải.',
+      notInPlan.slice(0, 3).map((p) => ({ text: `${p.sourceReference} chưa có trong kế hoạch`, ref: p.ref })), notInPlan.length ? ['Bổ sung các nguồn còn thiếu vào kế hoạch đo lường'] : [], notInPlan.length ? 'watch' : 'ok', 'medium'),
+    qualityAnswer('BC02-Q6', pack),
+    actionAnswer('BC02-Q7', pack)
+  ];
+}
+
+function bc04(pack) {
+  const portfolio = table(pack, 'DANHMUC');
+  const stage = kpi(pack, 'KPI-02');
+  if (portfolio.length) {
+    const top = portfolio[0];
+    return [
+      answer('BC04-Q1', `${top.name} phát thải cao nhất: ${fmt(top.perKg, 2)} kgCO₂e mỗi kg sản phẩm.`, [{ text: `${top.sku}: ${fmt(top.perKg, 2)} kgCO₂e/kg`, ref: top.ref }], [], 'watch', 'medium'),
+      answer('BC04-Q2', `Nên ưu tiên nhóm ${String(top.category || top.name).toLowerCase()} vì có phát thải trên mỗi kg cao nhất.`, [{ text: `Giai đoạn lớn nhất: ${top.largestStage}`, ref: top.ref }], [`Rà soát nguyên liệu của ${top.name}`], 'watch', 'medium'),
+      answer('BC04-Q3', 'Đã tính nguyên liệu, sản xuất, vận chuyển và bao bì; chưa tính giai đoạn sử dụng và thải bỏ.', [{ text: 'Ranh giới tính', ref: 'PP' }], [], 'ok', 'high'),
+      answer('BC04-Q4', 'Xem từng sản phẩm ở chế độ một sản phẩm để so với lần tính trước.', [{ text: 'Danh mục sản phẩm', ref: 'DANHMUC' }], [], 'ok', 'medium'),
+      answer('BC04-Q5', 'Có thể gửi kèm ghi chú ranh giới và nêu rõ chưa được xác minh độc lập.', [{ text: 'Độ tin cậy trung bình', ref: 'KPI-04' }], ['Ghi rõ ranh giới tính khi gửi buyer'], 'watch', 'medium'),
+      qualityAnswer('BC04-Q6', pack),
+      actionAnswer('BC04-Q7', pack)
+    ];
+  }
+  const total = kpi(pack, 'KPI-01');
+  const confidence = kpi(pack, 'KPI-04');
+  const scenario = kpi(pack, 'KPI-05');
+  const material = table(pack, 'BOM')[0];
+  const compare = table(pack, 'SOSANH').filter((r) => r.item !== 'Tổng' && r.change).sort((a, b) => Math.abs(b.change) - Math.abs(a.change))[0];
+  return [
+    answer('BC04-Q1', `Mỗi sản phẩm phát thải ${fmt(total.value, 2)} kgCO₂e; ${stage.label.replace('Giai đoạn lớn nhất: ', '').toLowerCase()} chiếm ${fmt(stage.value)}%.`,
+      [{ text: `PCF ${fmt(total.value, 2)} kgCO₂e/sp`, ref: 'KPI-01' }, { text: `${fmt(stage.value)}% tổng`, ref: 'KPI-02' }], [], stage.status, 'medium'),
+    answer('BC04-Q2', material ? `${material.material} đóng góp nhiều nhất trong nguyên liệu.` + (scenario.value !== null ? ` Kịch bản tính sẵn giảm ${fmt(scenario.value, 2)} kgCO₂e/sp.` : '') : 'Chưa có định mức nguyên liệu.',
+      [material && { text: `${material.material}: ${fmt(material.percentage)}% khối lượng`, ref: material.ref }, scenario.value !== null && { text: 'Kịch bản tính sẵn', ref: 'KPI-05' }].filter(Boolean),
+      material ? [`Xin báo giá phương án thay thế ${material.material.toLowerCase()}`] : ['Khai báo định mức nguyên liệu'], material ? 'watch' : 'missing', 'medium'),
+    answer('BC04-Q3', 'Đã tính nguyên liệu, sản xuất, vận chuyển và bao bì; chưa tính giai đoạn sử dụng và thải bỏ.', [{ text: 'Ranh giới tính', ref: 'PP' }], [], 'ok', 'high'),
+    compare ? answer('BC04-Q4', `So với lần trước, thay đổi lớn nhất ở giai đoạn ${compare.item.toLowerCase()} (${direction(compare.changePct)}).`, [{ text: `${compare.item}: ${fmt(compare.change, 2)} kgCO₂e`, ref: compare.ref }], [], 'ok', 'medium')
+      : answer('BC04-Q4', 'Chưa có lần tính trước để so sánh.', [{ text: 'Không có phiên bản trước', ref: 'SOSANH' }], [], 'missing', 'low'),
+    answer('BC04-Q5', confidence.value !== null && confidence.value >= 70 ? 'Có thể gửi buyer, kèm ghi chú ranh giới và nêu rõ chưa được xác minh độc lập.' : 'Nên bổ sung dữ liệu trước khi gửi buyer vì độ tin cậy còn thấp.',
+      [{ text: `Độ tin cậy ${fmt(confidence.value, 0)}%`, ref: 'KPI-04' }], ['Ghi rõ ranh giới tính khi gửi buyer'], confidence.status, 'medium'),
+    qualityAnswer('BC04-Q6', pack),
+    actionAnswer('BC04-Q7', pack)
+  ];
+}
+
+function bc09(pack) {
+  const ready = kpi(pack, 'KPI-01');
+  const open = kpi(pack, 'KPI-02');
+  const avg = kpi(pack, 'KPI-04');
+  const gaps = table(pack, 'GAP');
+  const openGaps = gaps.filter((g) => g.status !== 'Đã xác nhận');
+  const highRisk = openGaps.filter((g) => g.risk === 'Cao');
+  const urgent = openGaps.filter((g) => /Quá hạn|Còn/.test(g.timing));
+  const estimated = openGaps.filter((g) => ['Ước tính', 'Tự khai'].includes(g.status));
+  return [
+    answer('BC09-Q1', `Mức sẵn sàng ${fmt(ready.value)}%, còn ${fmt(open.value, 0)} khoảng trống mở.`,
+      [{ text: `Sẵn sàng ${fmt(ready.value)}%`, ref: 'KPI-01' }, { text: `${fmt(open.value, 0)} khoảng trống`, ref: 'KPI-02' }], [], ready.status, confidenceFrom(pack.quality)),
+    answer('BC09-Q2', (highRisk[0] || openGaps[0]) ? `${(highRisk[0] || openGaps[0]).group} ảnh hưởng lớn nhất.` : 'Không còn khoảng trống mở.',
+      (highRisk.length ? highRisk : openGaps).slice(0, 2).map((g) => ({ text: `${g.group}: mức ${g.risk.toLowerCase()}`, ref: g.ref })),
+      (highRisk[0] || openGaps[0]) ? [(highRisk[0] || openGaps[0]).action] : [], highRisk.length ? 'risk' : 'watch', 'medium'),
+    answer('BC09-Q3', urgent.length ? `Có ${urgent.length} việc quá hạn hoặc sắp đến hạn.` : 'Không có việc quá hạn hoặc sắp đến hạn.',
+      urgent.slice(0, 3).map((g) => ({ text: `${g.group}: ${g.timing}`, ref: g.ref })), urgent.length ? [urgent[0].action] : [], urgent.length ? 'risk' : 'ok', 'high'),
+    answer('BC09-Q4', estimated.length ? `${estimated.length} mục đang dùng số ước tính hoặc tự khai.` : 'Không có mục dùng số ước tính hoặc tự khai.',
+      estimated.slice(0, 3).map((g) => ({ text: `${g.group}: ${g.status.toLowerCase()}`, ref: g.ref })), estimated.length ? [estimated[0].action] : [], estimated.length ? 'watch' : 'ok', 'medium'),
+    avg.changePct !== null
+      ? answer('BC09-Q5', `Điểm chất lượng trung bình ${avg.changePct >= 0 ? 'tốt lên' : 'xấu đi'}: ${fmt(avg.value, 2)} so với ${fmt(avg.previous, 2)} lần trước.`, [{ text: `Điểm hiện tại ${fmt(avg.value, 2)}`, ref: 'KPI-04' }], [], avg.changePct >= 0 ? 'ok' : 'watch', 'medium')
+      : answer('BC09-Q5', 'Chưa có lần đánh giá trước để so sánh.', [{ text: 'Thiếu lần đánh giá trước', ref: 'KPI-04' }], [], 'missing', 'low'),
+    actionAnswer('BC09-Q6', pack, urgent.length ? [urgent[0].action] : [])
+  ];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-04': bc04, 'BC-09': bc09 };
+
+function sampleAssessment(definition, pack) {
+  const answers = BY_CODE[definition.code](pack);
+  const summary = answers
+    .filter((a) => a.status !== 'missing')
+    .slice(0, 4)
+    .map((a) => ({ statement: a.conclusion, status: a.status, refs: a.evidence.map((e) => e.ref).filter(Boolean).slice(0, 2) }));
+  const recommendations = pack.quality.gaps.slice(0, 4).map((g) => ({
+    title: g.action, why: `${g.group} — trạng thái: ${String(g.status).toLowerCase()}.`,
+    impact: g.risk === 'Cao' ? 'high' : (g.risk === 'Thấp' ? 'low' : 'medium'), effort: 'low', horizon: '30d', refs: ['QUALITY']
+  }));
+  return {
+    summary: summary.length >= 3 ? summary : [...summary, ...answers.slice(0, 3 - summary.length).map((a) => ({ statement: a.conclusion, status: a.status, refs: ['QUALITY'] }))],
+    answers,
+    recommendations,
+    data_quality_notes: pack.quality.gaps.slice(0, 3).map((g) => `${g.group}: ${String(g.status).toLowerCase()}.`),
+    cannot_answer: []
+  };
+}
+
+module.exports = { sampleAssessment };
