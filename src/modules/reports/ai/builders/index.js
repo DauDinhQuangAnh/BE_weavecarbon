@@ -1,0 +1,24 @@
+const bc01 = require('./bc01');
+const bc02 = require('./bc02');
+const bc04 = require('./bc04');
+const bc09 = require('./bc09');
+
+const BUILDERS = { 'BC-01': bc01, 'BC-02': bc02, 'BC-04': bc04, 'BC-09': bc09 };
+
+function builderFor(code) {
+  const builder = BUILDERS[code];
+  if (!builder) throw new Error(`Unknown AI report code: ${code}`);
+  return builder;
+}
+
+/** Điều kiện tạo (bước B1). Trả về { ok } hoặc { ok:false, code, message } với thông báo tiếng Việt. */
+function checkGate(code, source, params = {}) {
+  return builderFor(code).gate(source || {}, params);
+}
+
+/** Dựng snapshot bất biến từ dữ liệu nguồn (bước B2). Hàm thuần, không I/O. */
+function buildSnapshot(code, source, params = {}) {
+  return builderFor(code).build(source, params);
+}
+
+module.exports = { checkGate, buildSnapshot, resolveBc01Period: bc01.resolvePeriod };
