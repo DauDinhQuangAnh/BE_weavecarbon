@@ -1,0 +1,72 @@
+const pdfParse = require('pdf-parse/lib/pdf-parse.js');
+const { renderPdf } = require('../../../../src/modules/reports/ai/pdf');
+const { buildSnapshot } = require('../../../../src/modules/reports/ai/builders');
+const { buildDataPack } = require('../../../../src/modules/reports/ai/dataPack');
+const { assess } = require('../../../../src/modules/reports/ai/provider');
+const { guardAssessment } = require('../../../../src/modules/reports/ai/guard');
+const { getSampleSource } = require('../../../../src/modules/reports/ai/sampleSources');
+const { getDefinition } = require('../../../../src/modules/reports/ai/definitions');
+
+const PARAMS = {
+  'BC-01': { period: '2026-11' },
+  'BC-02': { reportingYear: 2025 },
+  'BC-04': { mode: 'single' },
+  'BC-09': { purpose: 'general', asOf: '2026-12-04' }
+};
+const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
+
+async function render(code, { isSample = true, metaOverrides = {} } = {}) {
+  const definition = getDefinition(code);
+  const sample = getSampleSource(code, PARAMS[code]);
+  const source = isSample ? sample : { ...sample, isSample: false, company: { name: 'Công ty ABC' } };
+  const snapshot = buildSnapshot(code, source, PARAMS[code]);
+  const pack = buildDataPack(definition, snapshot);
+  const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample' });
+  const guarded = guardAssessment(definition, pack, assessment).assessment;
+  const buffer = await renderPdf(definition, snapshot, guarded, { ...META, ...metaOverrides });
+  const parsed = await pdfParse(buffer);
+  return { buffer, text: parsed.text.replace(/\s+/g, ' '), pages: parsed.numpages, definition, guarded };
+}
+
+describe('renderPdf', () => {
+  test.each(['BC-01', 'BC-02', 'BC-04', 'BC-09'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+    const { buffer, text, pages, definition } = await render(code);
+    expect(buffer.slice(0, 4).toString()).toBe('%PDF');
+    expect(pages).toBeGreaterThanOrEqual(3);
+    expect(pages).toBeLessThanOrEqual(10);
+    expect(text).toContain('Đánh giá do AI tạo');
+    expect(text).toContain('chưa được xác minh độc lập');
+    expect(text).toContain(definition.title);
+    expect(text).toContain('DEMO');
+  });
+
+  test('every question text appears in the Q&A block', async () => {
+    const { text, definition } = await render('BC-01');
+    for (const q of definition.questions) expect(text).toContain(q.text.slice(0, 30));
+    expect(text).toContain('Phát thải');
+  });
+
+  test('real data PDF has no DEMO mark', async () => {
+    const { text } = await render('BC-09', { isSample: false });
+    expect(text).not.toContain('DEMO');
+  });
+
+  test('version block shows model, hash and reviewed-by line', async () => {
+    const { text } = await render('BC-01', { metaOverrides: { reviewedBy: 'Nguyễn Văn A', reviewedAt: '2026-12-05T00:00:00.000Z' } });
+    expect(text).toContain('weavecarbon-sample-rules-v1');
+    expect(text).toContain('b'.repeat(16));
+    expect(text).toContain('Đã xem bởi');
+    expect(text).toContain('Nguyễn Văn A');
+  });
+
+  test('a removed answer is shown with the fallback sentence', async () => {
+    const definition = getDefinition('BC-01');
+    const snapshot = buildSnapshot('BC-01', getSampleSource('BC-01', {}), PARAMS['BC-01']);
+    const pack = buildDataPack(definition, snapshot);
+    const raw = (await assess({ definition, dataPack: pack, provider: 'sample' })).assessment;
+    raw.answers[0].conclusion = 'Đã đạt chuẩn.';
+    const guarded = guardAssessment(definition, pack, raw).assessment;
+    const parsed = await pdfParse(await renderPdf(definition, snapshot, guarded, META));
+    expect(parsed.text.replace(/\s+/g, ' ')).toContain('Không tạo được nhận định tự động cho câu này.');
+  });
+});
