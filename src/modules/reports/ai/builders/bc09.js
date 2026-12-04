@@ -5,6 +5,18 @@ const PURPOSE_LABELS = { general: 'Chung', mau06: 'Chuẩn bị Mẫu 06', pcf: 
 const DUE_SOON_DAYS = 14;
 const FACTOR_TYPE_LABELS = { published: 'Công bố chính thức', self_declared: 'Tự khai', estimated: 'Ước tính' };
 
+const PURPOSE_PATTERNS = {
+  mau06: /mau06|mẫu 06|06\/2022|13\/2024|42\/2026|119\/2025|83\/2026|kiểm kê|mrv|14064|17\/2022|38\/2023/i,
+  pcf: /pcf|14067|sản phẩm|product/i,
+  buyer: /buyer|cbam|\beu\b|khách hàng|xuất khẩu|scope 3/i
+};
+
+function matchesPurpose(tag, purpose) {
+  if (purpose === 'general') return true;
+  const value = String(tag || '');
+  return value === purpose || PURPOSE_PATTERNS[purpose].test(value);
+}
+
 function daysBetween(a, b) {
   return Math.round((new Date(`${String(b).slice(0, 10)}T00:00:00Z`) - new Date(`${String(a).slice(0, 10)}T00:00:00Z`)) / 86400000);
 }
@@ -23,7 +35,7 @@ function build(source, params) {
   const purpose = PURPOSE_LABELS[params.purpose] ? params.purpose : 'general';
   const asOf = String(params.asOf || source.asOf || new Date().toISOString()).slice(0, 10);
   const allGaps = source.dataGaps || [];
-  const gaps = purpose === 'general' ? allGaps : allGaps.filter((g) => g.regulation_tag === purpose);
+  const gaps = allGaps.filter((g) => matchesPurpose(g.regulation_tag, purpose));
 
   const gapRows = gaps
     .map((g) => {

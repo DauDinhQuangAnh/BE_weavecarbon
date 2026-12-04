@@ -158,6 +158,18 @@ describe('BC-09 chất lượng dữ liệu', () => {
     expect(sheet(snapshot, 'Khoảng trống').rows).toHaveLength(2);
   });
 
+  test('purpose filter understands free-text legal tags from real data', () => {
+    const real = { ...source, dataGaps: [
+      { data_group: 'A', current_status: 'missing', risk_level: 'high', regulation_tag: 'Quyết định 13/2024/QĐ-TTg' },
+      { data_group: 'B', current_status: 'missing', risk_level: 'high', regulation_tag: 'ISO 14067:2018' },
+      { data_group: 'C', current_status: 'missing', risk_level: 'high', regulation_tag: 'EU CBAM Annex IV' }
+    ] };
+    const rows = (purpose) => sheet(buildSnapshot('BC-09', real, { purpose, asOf: '2026-12-04' }), 'Khoảng trống').rows.map((r) => r.group);
+    expect(rows('mau06')).toEqual(['A']);
+    expect(rows('pcf')).toEqual(['B']);
+    expect(rows('buyer')).toEqual(['C']);
+  });
+
   test('average quality score is compared with previous month', () => {
     const snapshot = buildSnapshot('BC-09', source, { purpose: 'general', asOf: '2026-12-04' });
     expect(kpi(snapshot, 'KPI-04').previous).toBeCloseTo(3.25, 2);
