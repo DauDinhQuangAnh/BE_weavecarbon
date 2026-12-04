@@ -16,3 +16,5 @@ da99f1e89f850b229b6be01e372c85dd8e48e323:.env.example:generic-api-key:74
 # the fingerprints stay only so history scans pass. Do not add new aiExtractor entries.
 14b9ff4b077dd161e8595f12eff68b7a9c84daa1:src/modules/evidence/aiExtractor.js:google-api-key:177
 14b9ff4b077dd161e8595f12eff68b7a9c84daa1:src/modules/evidence/aiExtractor.js:generic-api-key:177
+# AI reports wave 1: BC-04 stage table (materials stage column name/label), not a secret.
+584d62ef42cc408834ccad9e7700e04d4fd3d50b:src/modules/reports/ai/builders/bc04.js:generic-api-key:5
