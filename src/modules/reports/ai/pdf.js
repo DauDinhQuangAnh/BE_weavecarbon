@@ -147,15 +147,24 @@ class Writer {
     if (!list.length) return;
     const max = Math.max(...list.map((i) => Number(i.value) || 0)) || 1;
     const labelW = 170;
-    const barMax = this.width - labelW - 80;
-    this.ensure(list.length * 20 + 10);
+    // Chừa đủ chỗ cho nhãn giá trị dài nhất bên phải thanh để không tràn lề phải.
+    doc.font(FB).fontSize(8.5);
+    const valueW = Math.max(...list.map((i) => doc.widthOfString(`${fmt(i.value)} ${unit}`)));
+    const barMax = Math.max(40, this.width - labelW - valueW - 10);
+    const labelOpts = { width: labelW - 8, height: 24, ellipsis: true };
     for (const item of list) {
+      // Nhãn dài xuống tối đa 2 dòng (cắt bằng "…"); hàng cao theo nhãn nên không bao giờ đè hàng dưới.
+      doc.font(F).fontSize(8.5);
+      const labelH = Math.min(24, doc.heightOfString(String(item.label), { width: labelW - 8 }));
+      const rowH = Math.max(20, labelH + 8);
+      this.ensure(rowH);
       const y = doc.y;
-      doc.font(F).fontSize(8.5).fillColor(C.dark).text(item.label, M, y + 2, { width: labelW - 8, lineBreak: false, ellipsis: true });
+      doc.font(F).fontSize(8.5).fillColor(C.dark).text(String(item.label), M, y + 2, labelOpts);
       const w = Math.max(2, (Number(item.value) / max) * barMax);
       doc.rect(M + labelW, y + 2, w, 11).fill(C.brand);
       doc.font(FB).fontSize(8.5).fillColor(C.dark).text(`${fmt(item.value)} ${unit}`, M + labelW + w + 6, y + 2, { lineBreak: false });
-      doc.y = y + 18;
+      doc.x = M;
+      doc.y = y + rowH;
     }
     doc.moveDown(0.4);
   }
@@ -237,7 +246,7 @@ function summaryPage(w, snapshot, assessment) {
   const perRow = 3;
   const gap = 8;
   const cw = (w.width - gap * (perRow - 1)) / perRow;
-  const ch = 66;
+  const ch = 74;
   snapshot.kpis.forEach((k, i) => {
     if (i % perRow === 0) w.ensure(ch + 10);
     const col = i % perRow;
@@ -249,7 +258,7 @@ function summaryPage(w, snapshot, assessment) {
     doc.font(F).fontSize(7.8).fillColor(C.muted).text(k.label, x + 10, y + 7, { width: cw - 16, height: 20, ellipsis: true });
     doc.font(FB).fontSize(15).fillColor(C.dark).text(fmt(k.value), x + 10, y + 27, { width: cw - 16, lineBreak: false });
     const change = k.changePct === null ? '' : ` · ${k.changePct >= 0 ? 'tăng' : 'giảm'} ${fmt(Math.abs(k.changePct), 1)}% so với kỳ trước`;
-    doc.font(F).fontSize(7.5).fillColor(C.muted).text(`${k.unit}${change}`, x + 10, y + 48, { width: cw - 16, lineBreak: false, ellipsis: true });
+    doc.font(F).fontSize(7.5).fillColor(C.muted).text(`${k.unit}${change}`, x + 10, y + 48, { width: cw - 16, height: 22, ellipsis: true });
     doc.y = y + ch + gap;
   });
 }
