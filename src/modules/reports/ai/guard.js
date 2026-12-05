@@ -86,12 +86,27 @@ function bannedPhrase(text) {
   return null;
 }
 
+/** Mã tham chiếu đặc biệt ngoài mã KPI/mã dòng: khối chất lượng dữ liệu và khối phạm vi/phương pháp. */
+const SPECIAL_REFS = ['QUALITY', 'CONTEXT'];
+
+/**
+ * Chuẩn hóa danh sách mã tham chiếu: tách "NGUON-1, NGUON-2" / "KPI-01;KPI-02", bỏ khoảng trắng, viết HOA, bỏ rỗng.
+ * @returns {string[]}
+ */
+function expandRefs(refs) {
+  const list = Array.isArray(refs) ? refs : [refs];
+  return list.flatMap((r) => (r === null || r === undefined ? [] : String(r).split(/[,;]+/)))
+    .map((r) => r.trim().toUpperCase())
+    .filter(Boolean);
+}
+
 function allowedRefs(dataPack) {
-  const refs = new Set(['QUALITY', 'CONTEXT']);
-  for (const k of dataPack.kpis) refs.add(k.id);
+  const refs = new Set(SPECIAL_REFS);
+  const add = (r) => { if (r) refs.add(String(r).trim().toUpperCase()); };
+  for (const k of dataPack.kpis) add(k.id);
   for (const t of dataPack.tables) {
-    refs.add(t.key);
-    for (const r of t.rows) refs.add(r.ref);
+    add(t.key);
+    for (const r of t.rows) add(r.ref);
   }
   return refs;
 }
@@ -104,9 +119,16 @@ function textViolation(text, allowed) {
   return null;
 }
 
+/** Mỗi mã con (sau khi tách) phải có trong gói số liệu; chỉ cần một mã bịa là vi phạm. */
 function refsViolation(refs, known) {
-  const unknown = (refs || []).filter((r) => r && !known.has(String(r)));
+  const unknown = expandRefs(refs).filter((r) => !known.has(r));
   return unknown.length ? `mã tham chiếu không tồn tại: ${unknown.join(', ')}` : null;
+}
+
+/** Mã của một dòng dẫn chứng sau khi chuẩn hóa ("NGUON-1, NGUON-2"), hoặc null. */
+function evidenceRef(ref) {
+  const refs = expandRefs(ref);
+  return refs.length ? refs.join(', ') : null;
 }
 
 function checkAnswer(answer, allowed, known) {
@@ -153,7 +175,7 @@ function guardAssessment(definition, dataPack, raw) {
     }
     return {
       question_id: q.id, question: q.text, conclusion: String(a.conclusion || ''),
-      evidence: (a.evidence || []).map((e) => ({ text: String(e.text || ''), ref: e.ref ? String(e.ref) : null })),
+      evidence: (a.evidence || []).map((e) => ({ text: String(e.text || ''), ref: evidenceRef(e.ref) })),
       actions: (a.actions || []).slice(0, 2).map(String),
       confidence: pick(a.confidence, CONFIDENCES, 'medium'), status: pick(a.status, STATUSES, 'watch')
     };
@@ -162,13 +184,13 @@ function guardAssessment(definition, dataPack, raw) {
   const summary = (Array.isArray(raw?.summary) ? raw.summary : [])
     .filter((s) => s && !textViolation(s.statement, allowed) && !refsViolation(s.refs, known) && words(s.statement) <= MAX_CONCLUSION_WORDS + 10)
     .slice(0, 5)
-    .map((s) => ({ statement: String(s.statement), status: pick(s.status, STATUSES, 'watch'), refs: (s.refs || []).map(String) }));
+    .map((s) => ({ statement: String(s.statement), status: pick(s.status, STATUSES, 'watch'), refs: expandRefs(s.refs || []) }));
   const recommendations = (Array.isArray(raw?.recommendations) ? raw.recommendations : [])
     .filter((r) => r && !textViolation(`${r.title} ${r.why}`, allowed) && !refsViolation(r.refs, known))
     .slice(0, MAX_RECOMMENDATIONS)
     .map((r) => ({
       title: String(r.title || ''), why: String(r.why || ''), impact: pick(r.impact, CONFIDENCES, 'medium'),
-      effort: pick(r.effort, CONFIDENCES, 'medium'), horizon: pick(r.horizon, ['30d', 'quarter', 'year'], '30d'), refs: (r.refs || []).map(String)
+      effort: pick(r.effort, CONFIDENCES, 'medium'), horizon: pick(r.horizon, ['30d', 'quarter', 'year'], '30d'), refs: expandRefs(r.refs || [])
     }));
   const notes = (Array.isArray(raw?.data_quality_notes) ? raw.data_quality_notes : []).map(String).filter((n) => !textViolation(n, allowed)).slice(0, 5);
 
@@ -182,4 +204,4 @@ function guardAssessment(definition, dataPack, raw) {
   };
 }
 
-module.exports = { guardAssessment, BANNED_PHRASES, unknownNumbers, bannedPhrase, REMOVED_TEXT };
+module.exports = { guardAssessment, expandRefs, SPECIAL_REFS, BANNED_PHRASES, unknownNumbers, bannedPhrase, REMOVED_TEXT };
