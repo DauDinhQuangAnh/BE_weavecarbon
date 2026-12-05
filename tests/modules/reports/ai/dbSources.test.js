@@ -81,3 +81,80 @@ describe('loadSource', () => {
     expect(result.ok).toBe(false);
   });
 });
+
+describe('BC-01 approved Scope 1/2 activities (sync with GHG inventory)', () => {
+  const { buildSnapshot } = require('../../../../src/modules/reports/ai/builders');
+  const kpiOf = (snap, id) => snap.kpis.find((k) => k.id === id).value;
+  const elInvoice = { id: 'inv-e1', facility_name: 'F1', billing_period: '2026-11', kwh: '1000', emission_factor_kg_per_kwh: '0.6592', scope2_co2e_kg: '659.2', status: 'uploaded', evidence_document_id: 'ev-1', evidence_status: 'uploaded' };
+  const dieselInvoice = { id: 'inv-f1', billing_period: '2026-11', fuel_type: 'diesel', quantity_liters: '100', emission_factor_kg_per_liter: '2.68', scope1_co2e_kg: '268', status: 'uploaded', evidence_document_id: null, evidence_status: null };
+  const activity = (overrides) => ({
+    id: 'act-1', activity_reference: 'ACT-1', activity_type: 'lpg', period_start: '2026-11-01', period_month: '2026-11', period_end: '2026-11-30',
+    quantity: '100', canonical_unit: 'kg', raw_payload: {}, facility_reference: 'FAC-1', facility_name: 'F1', evidence_document_ids: ['ev-9'], ...overrides
+  });
+  const load = async (activities, invoices = {}) => {
+    const db = fakeDb({
+      companies: [{ name: 'ACME' }],
+      electricity_invoices: invoices.electricity || [elInvoice],
+      fuel_invoices: invoices.fuel || [dieselInvoice],
+      industrial_activity_records: activities
+    });
+    const result = await loadSource(db, 'BC-01', COMPANY_ID, { period: '2026-11' });
+    expect(result.ok).toBe(true);
+    return { db, source: result.source, snap: buildSnapshot('BC-01', result.source, { period: '2026-11' }) };
+  };
+
+  test('only approved activities are read (latest review decision = approved), scoped to the company', async () => {
+    const { db } = await load([]);
+    const sql = db.calls.find((c) => /industrial_activity_records/.test(c.sql));
+    expect(sql.sql).toMatch(/industrial_activity_reviews/);
+    expect(sql.sql).toMatch(/decision = 'approved'/);
+    expect(sql.params[0]).toBe(COMPANY_ID);
+  });
+
+  test('adds an LPG activity that exists only in industrial_activity_records (kg, GHG default factor 2.939)', async () => {
+    const { snap, source } = await load([activity()]);
+    const lpg = source.fuel.find((r) => r.fuel_type === 'lpg');
+    expect(lpg).toMatchObject({ quantity_liters: 100, unit: 'kg', status: 'verified', evidence_document_id: 'ev-9' });
+    expect(lpg.scope1_co2e_kg).toBeCloseTo(293.9, 6);
+    expect(kpiOf(snap, 'KPI-02')).toBeCloseTo((268 + 293.9) / 1000, 4);
+    expect(kpiOf(snap, 'KPI-01')).toBeCloseTo((268 + 293.9 + 659.2) / 1000, 4);
+    const nguon = snap.sheets.find((s) => s.key === 'NGUON').rows;
+    expect(nguon.find((r) => /LPG/.test(r.source))).toMatchObject({ activityUnit: 'kg' });
+  });
+
+  test('an invoice whose evidence is linked to an approved activity of the same scope is counted once', async () => {
+    const { snap, source } = await load([activity({ activity_type: 'electricity', canonical_unit: 'kWh', quantity: '1000', evidence_document_ids: ['ev-1'] })]);
+    expect(source.electricity).toHaveLength(1);
+    expect(source.electricity[0].source_type).toBe('activity');
+    expect(kpiOf(snap, 'KPI-03')).toBeCloseTo(0.6592, 4);
+    expect(kpiOf(snap, 'KPI-01')).toBeCloseTo((659.2 + 268) / 1000, 4);
+  });
+
+  test('same evidence but a different scope is not treated as a duplicate', async () => {
+    const { snap } = await load([activity({ evidence_document_ids: ['ev-1'] })]);
+    expect(kpiOf(snap, 'KPI-03')).toBeCloseTo(0.6592, 4);
+    expect(kpiOf(snap, 'KPI-02')).toBeCloseTo((268 + 293.9) / 1000, 4);
+  });
+
+  test('verifiedPct counts verified invoices, invoices with locked/verified evidence, and approved activities', async () => {
+    const lockedEvidence = { ...elInvoice, evidence_status: 'locked' };
+    const { snap } = await load([activity()], { electricity: [lockedEvidence], fuel: [dieselInvoice] });
+    expect(snap.quality.verifiedPct).toBeCloseTo(66.7, 1);
+    const { snap: none } = await load([], { electricity: [elInvoice], fuel: [dieselInvoice] });
+    expect(none.quality.verifiedPct).toBe(0);
+  });
+
+  test('the activity month comes from the database calendar month, not a UTC-shifted Date', async () => {
+    // "2026-11-01 00:00 +07" arrives from node-postgres as 2026-10-31T17:00Z; SQL to_char gives the stored calendar month.
+    const { source, db } = await load([activity({ period_start: new Date('2026-10-31T17:00:00.000Z'), period_month: '2026-11' })]);
+    expect(source.fuel.find((r) => r.fuel_type === 'lpg').billing_period).toBe('2026-11');
+    expect(db.calls.find((c) => /industrial_activity_records/.test(c.sql)).sql).toMatch(/to_char\(activity\.period_start, 'YYYY-MM'\) AS period_month/);
+  });
+
+  test('PP-8 describes invoices plus approved Scope 1–2 activities', async () => {
+    const { snap } = await load([]);
+    const pp8 = snap.sheets.find((s) => s.key === 'PP').rows.find((r) => r.ref === 'PP-8');
+    expect(pp8.value).toMatch(/hoạt động Scope 1–2 đã duyệt/);
+    expect(pp8.value).toMatch(/hóa đơn điện\/nhiên liệu/);
+  });
+});

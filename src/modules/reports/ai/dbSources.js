@@ -4,6 +4,7 @@
  */
 const { checkGate } = require('./builders');
 const { getDefinition } = require('./definitions');
+const { resolveIndustrialActivityMapping, mergeActivitySources } = require('../../shared/corporateGhgActivity');
 
 const MAX_ROWS = 2000;
 
@@ -54,16 +55,90 @@ async function openGaps(db, companyId) {
   return r.rows;
 }
 
+/** Loại nhiên liệu chuẩn của BC-01 từ activity_type tự do (lpg_kg, Diesel DO...). */
+function fuelTypeOf(activityType) {
+  const t = String(activityType || '').toLowerCase();
+  if (t.includes('lpg') || t.includes('propane')) return 'lpg';
+  if (t.includes('diesel') || /\bdo\b/.test(t)) return 'diesel';
+  if (t.includes('natural_gas') || t.includes('natural gas')) return 'natural_gas';
+  if (t.includes('coal') || t.includes('than')) return 'coal';
+  if (t.includes('gasoline') || t.includes('petrol') || t.includes('xang') || t.includes('xăng')) return 'gasoline';
+  if (t.includes('fuel_oil') || /\bfo\b/.test(t)) return 'fuel_oil';
+  return t || 'other';
+}
+
+function unitOf(canonicalUnit) {
+  const u = String(canonicalUnit || '').trim();
+  return /^(l|lit|liter|litre|lít)$/i.test(u) ? 'lít' : u || 'đơn vị';
+}
+
+/**
+ * Hoạt động Scope 1–2 đã duyệt (quyết định xem xét gần nhất = approved), cùng tiêu chí với Kiểm kê GHG.
+ * Hệ số/Scope lấy theo đúng quy tắc của Kiểm kê GHG.
+ */
+async function loadApprovedActivities(db, companyId) {
+  const result = await db.query(`
+    SELECT activity.id, activity.activity_reference, activity.activity_type, activity.period_start, activity.period_end,
+           to_char(activity.period_start, 'YYYY-MM') AS period_month,
+           activity.quantity, activity.canonical_unit, activity.raw_payload,
+           facility.facility_reference, facility.name AS facility_name,
+           COALESCE((SELECT array_agg(link.evidence_document_id::text ORDER BY link.evidence_document_id)
+                     FROM industrial_activity_evidence link
+                     WHERE link.activity_id = activity.id AND link.company_id = activity.company_id), ARRAY[]::text[]) AS evidence_document_ids
+    FROM industrial_activity_records activity
+    JOIN industrial_facility_revisions facility
+      ON facility.id = activity.facility_revision_id AND facility.company_id = activity.company_id
+    JOIN LATERAL (
+      SELECT review.decision FROM industrial_activity_reviews review
+      WHERE review.activity_id = activity.id AND review.company_id = activity.company_id
+      ORDER BY review.created_at DESC, review.id DESC LIMIT 1
+    ) latest_review ON latest_review.decision = 'approved'
+    WHERE activity.company_id = $1
+    ORDER BY activity.period_start DESC, activity.id LIMIT ${MAX_ROWS}`, [companyId]);
+  const rows = [];
+  for (const row of result.rows || []) {
+    const raw = row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : {};
+    const spec = resolveIndustrialActivityMapping({ ...row, raw_payload: raw });
+    const qty = toNumber(row.quantity);
+    if (!spec || qty === null || qty < 0 || !['scope1', 'scope2'].includes(spec.scope)) continue;
+    const evidenceIds = (Array.isArray(row.evidence_document_ids) ? row.evidence_document_ids : []).filter(Boolean);
+    rows.push({
+      scope: spec.scope,
+      evidenceDocumentIds: evidenceIds,
+      source_type: 'activity',
+      id: row.id,
+      activity_reference: row.activity_reference,
+      facility_name: row.facility_name || null,
+      // Tháng theo lịch của CSDL (cùng múi giờ đã dùng khi lưu); Date của node-postgres là UTC và có thể lệch sang tháng trước.
+      billing_period: row.period_month || normalizePeriod(row.period_start),
+      activity_type: row.activity_type,
+      quantity: qty,
+      unit: unitOf(row.canonical_unit),
+      factor: spec.emissionFactor,
+      factor_source: spec.factorSource,
+      co2e_kg: Number((qty * spec.emissionFactor).toFixed(6)),
+      evidence_document_id: evidenceIds[0] || null
+    });
+  }
+  return rows;
+}
+
 async function loadBc01(db, companyId) {
-  const [company, electricity, fuel, production, dqlRows, gaps] = await Promise.all([
+  const [company, electricity, fuel, activities, production, dqlRows, gaps] = await Promise.all([
     companyOf(db, companyId),
     db.query(`
-      SELECT id, facility_name, billing_period, kwh, emission_factor_kg_per_kwh, emission_factor_source,
-             scope2_co2e_kg, status, evidence_document_id
-      FROM electricity_invoices WHERE company_id = $1 ORDER BY billing_period DESC LIMIT ${MAX_ROWS}`, [companyId]),
+      SELECT inv.id, inv.facility_name, inv.billing_period, inv.kwh, inv.emission_factor_kg_per_kwh, inv.emission_factor_source,
+             inv.scope2_co2e_kg, inv.status, inv.evidence_document_id, ev.status AS evidence_status
+      FROM electricity_invoices inv
+      LEFT JOIN evidence_documents ev ON ev.id = inv.evidence_document_id AND ev.company_id = inv.company_id
+      WHERE inv.company_id = $1 ORDER BY inv.billing_period DESC LIMIT ${MAX_ROWS}`, [companyId]),
     db.query(`
-      SELECT id, billing_period, fuel_type, quantity_liters, emission_factor_kg_per_liter, scope1_co2e_kg, status, evidence_document_id
-      FROM fuel_invoices WHERE company_id = $1 ORDER BY billing_period DESC LIMIT ${MAX_ROWS}`, [companyId]),
+      SELECT inv.id, inv.billing_period, inv.fuel_type, inv.quantity_liters, inv.emission_factor_kg_per_liter, inv.scope1_co2e_kg,
+             inv.status, inv.evidence_document_id, ev.status AS evidence_status
+      FROM fuel_invoices inv
+      LEFT JOIN evidence_documents ev ON ev.id = inv.evidence_document_id AND ev.company_id = inv.company_id
+      WHERE inv.company_id = $1 ORDER BY inv.billing_period DESC LIMIT ${MAX_ROWS}`, [companyId]),
+    loadApprovedActivities(db, companyId),
     db.query(`
       SELECT to_char(COALESCE(published_at, created_at), 'YYYY-MM') AS period, SUM(total_quantity) AS quantity
       FROM product_batches WHERE company_id = $1 AND status <> 'archived'
@@ -71,16 +146,33 @@ async function loadBc01(db, companyId) {
     latestDql(db, companyId, { subjectType: 'activity' }),
     openGaps(db, companyId)
   ]);
+  const electricityInvoices = electricity.rows.map((r) => ({
+    ...r, source_type: 'invoice', billing_period: normalizePeriod(r.billing_period), kwh: toNumber(r.kwh),
+    emission_factor_kg_per_kwh: toNumber(r.emission_factor_kg_per_kwh), scope2_co2e_kg: toNumber(r.scope2_co2e_kg),
+    scope: 'scope2', evidenceDocumentIds: r.evidence_document_id ? [r.evidence_document_id] : []
+  }));
+  const fuelInvoices = fuel.rows.map((r) => ({
+    ...r, source_type: 'invoice', billing_period: normalizePeriod(r.billing_period), quantity_liters: toNumber(r.quantity_liters),
+    emission_factor_kg_per_liter: toNumber(r.emission_factor_kg_per_liter), scope1_co2e_kg: toNumber(r.scope1_co2e_kg),
+    scope: 'scope1', evidenceDocumentIds: r.evidence_document_id ? [r.evidence_document_id] : []
+  }));
+  // Cùng quy tắc Kiểm kê GHG: hóa đơn có chứng từ đã gắn với hoạt động đã duyệt cùng Scope thì chỉ tính theo hoạt động.
+  const merged = mergeActivitySources([...electricityInvoices, ...fuelInvoices], activities);
+  const strip = ({ scope, evidenceDocumentIds, ...rest }) => rest;
+  const electricityRows = merged.filter((r) => r.scope === 'scope2').map((r) => (r.source_type === 'activity' ? {
+    source_type: 'activity', id: r.id, facility_name: r.facility_name, billing_period: r.billing_period,
+    kwh: r.unit.toLowerCase() === 'kwh' ? r.quantity : null, emission_factor_kg_per_kwh: r.factor, emission_factor_source: r.factor_source,
+    scope2_co2e_kg: r.co2e_kg, status: 'verified', evidence_document_id: r.evidence_document_id, evidence_status: null
+  } : strip(r)));
+  const fuelRows = merged.filter((r) => r.scope === 'scope1').map((r) => (r.source_type === 'activity' ? {
+    source_type: 'activity', id: r.id, billing_period: r.billing_period, fuel_type: fuelTypeOf(r.activity_type),
+    quantity_liters: r.quantity, unit: r.unit, emission_factor_kg_per_liter: r.factor, scope1_co2e_kg: r.co2e_kg,
+    status: 'verified', evidence_document_id: r.evidence_document_id, evidence_status: null
+  } : strip(r)));
   return {
     company,
-    electricity: electricity.rows.map((r) => ({
-      ...r, billing_period: normalizePeriod(r.billing_period), kwh: toNumber(r.kwh),
-      emission_factor_kg_per_kwh: toNumber(r.emission_factor_kg_per_kwh), scope2_co2e_kg: toNumber(r.scope2_co2e_kg)
-    })),
-    fuel: fuel.rows.map((r) => ({
-      ...r, billing_period: normalizePeriod(r.billing_period), quantity_liters: toNumber(r.quantity_liters),
-      emission_factor_kg_per_liter: toNumber(r.emission_factor_kg_per_liter), scope1_co2e_kg: toNumber(r.scope1_co2e_kg)
-    })),
+    electricity: electricityRows,
+    fuel: fuelRows,
     production: production.rows.filter((r) => toNumber(r.quantity) > 0).map((r) => ({ period: r.period, quantity: toNumber(r.quantity), unit: 'sản phẩm' })),
     dqlRows,
     dataGaps: gaps.filter((g) => g.current_status !== 'verified')

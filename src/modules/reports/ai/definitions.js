@@ -40,7 +40,7 @@ const DEFINITIONS = [
     never: [...COMMON_NEVER, 'Gọi đây là báo cáo kiểm kê chính thức', 'Đưa ra con số dự báo không có trong gói số liệu'],
     scopeNotes: [
       'Báo cáo quản trị nội bộ theo kỳ, không thay thế báo cáo kiểm kê khí nhà kính chính thức.',
-      'Phạm vi gồm Scope 1 (nhiên liệu đốt tại cơ sở) và Scope 2 (điện mua vào) từ hóa đơn đã nhập.'
+      'Phạm vi gồm Scope 1 (nhiên liệu đốt tại cơ sở) và Scope 2 (điện mua vào) từ hóa đơn điện/nhiên liệu đã nhập và các hoạt động Scope 1–2 đã duyệt; hóa đơn trùng chứng từ với hoạt động đã duyệt chỉ tính một lần (cùng quy tắc Kiểm kê GHG).'
     ],
     references: ['GHG Protocol Corporate Standard', 'Hệ số phát thải lưới điện Việt Nam theo nguồn ghi trên từng hóa đơn']
   },

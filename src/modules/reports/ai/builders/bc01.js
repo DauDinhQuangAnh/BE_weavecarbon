@@ -6,6 +6,10 @@ const {
 const FUEL_LABELS = { diesel: 'Dầu diesel', lpg: 'LPG', gasoline: 'Xăng', coal: 'Than', natural_gas: 'Khí tự nhiên', fuel_oil: 'Dầu FO' };
 const ANOMALY_THRESHOLD_PCT = 15;
 const COMPANY_WIDE = 'Chung toàn doanh nghiệp';
+// Dòng được coi là "đã xác nhận": hóa đơn đã xác nhận/duyệt, hoặc chứng từ gốc đã xác minh/khóa, hoặc hoạt động đã duyệt.
+const VERIFIED_ROW_STATUSES = new Set(['verified', 'approved', 'confirmed', 'locked']);
+const VERIFIED_EVIDENCE_STATUSES = new Set(['verified', 'locked', 'third_party_verified']);
+const isVerifiedRow = (r) => VERIFIED_ROW_STATUSES.has(r.status) || VERIFIED_EVIDENCE_STATUSES.has(r.evidence_status);
 
 function shiftMonth(period, delta) {
   const [y, m] = period.split('-').map(Number);
@@ -66,8 +70,11 @@ function sourceTotals(electricity, fuel) {
     map.set(key, item);
   }
   for (const r of fuel) {
-    const label = FUEL_LABELS[r.fuel_type] || r.fuel_type || 'Nhiên liệu khác';
-    const item = map.get(label) || { label, scope: 'Scope 1', facility: COMPANY_WIDE, kg: 0, activity: 0, unit: 'lít' };
+    // Hóa đơn nhiên liệu tính theo lít; hoạt động đã duyệt có thể theo kg/m³ → tách dòng để không cộng lẫn đơn vị.
+    const unit = r.unit || 'lít';
+    const base = FUEL_LABELS[r.fuel_type] || r.fuel_type || 'Nhiên liệu khác';
+    const label = unit === 'lít' ? base : `${base} (${unit})`;
+    const item = map.get(label) || { label, scope: 'Scope 1', facility: COMPANY_WIDE, kg: 0, activity: 0, unit };
     item.kg += num(r.scope1_co2e_kg) || 0;
     item.activity += num(r.quantity_liters) || 0;
     map.set(label, item);
@@ -220,7 +227,7 @@ function build(rawSource, params) {
   // Chất lượng dữ liệu
   const curRows = [...cur.el, ...cur.fu];
   const evidencePct = curRows.length ? (curRows.filter((r) => r.evidence_document_id).length / curRows.length) * 100 : null;
-  const verifiedPct = curRows.length ? (curRows.filter((r) => r.status === 'verified').length / curRows.length) * 100 : null;
+  const verifiedPct = curRows.length ? (curRows.filter(isVerifiedRow).length / curRows.length) * 100 : null;
   const gaps = (source.dataGaps || []).map(gapFromRow);
   if (!production) {
     gaps.push({ group: 'Số liệu sản lượng của kỳ', status: 'Thiếu', risk: 'Trung bình', action: 'Nhập sản lượng để tính cường độ phát thải', deadline: null });
@@ -264,7 +271,7 @@ function build(rawSource, params) {
     ], anomalyRows),
     gapSheet(gaps),
     methodSheet(definition, [
-      { item: 'Cách tính', value: 'Phát thải = lượng tiêu thụ × hệ số phát thải ghi trên từng hóa đơn đã nhập.' },
+      { item: 'Cách tính', value: 'Phát thải = lượng tiêu thụ × hệ số phát thải ghi trên từng hóa đơn đã nhập; hoạt động đã duyệt dùng hệ số theo quy tắc Kiểm kê GHG.' },
       { item: 'Kỳ so sánh', value: `${period.label} so với ${period.previous.label}.` },
       { item: 'Ngưỡng bất thường', value: `Lệch hơn ${ANOMALY_THRESHOLD_PCT}% so với trung bình 3 tháng trước.` },
       { item: 'Nguồn hệ số điện', value: [...new Set(cur.el.map((r) => r.emission_factor_source).filter(Boolean))].join('; ') || 'Không có' }
