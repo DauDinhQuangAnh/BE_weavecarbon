@@ -663,6 +663,25 @@ function specialBlock(l, snapshot) {
       { key: 'sharePct', label: '% tổng nội hàm', width: 1.5, align: 'right', format: (v) => fmt(v, 1) }
     ], sp.emissions || []);
     l.para('Báo cáo không tính nghĩa vụ tài chính hay giá chứng chỉ CBAM.', { color: C.muted, size: 9 });
+  } else if (code === 'BC-11') {
+    l.pageTitle('Ma trận nhà cung cấp');
+    l.para('Hàng: mức phụ thuộc của sản xuất; cột: điểm carbon. Ngưỡng theo mô hình trọng số đã duyệt.', { color: C.muted, size: 9 });
+    l.doc.y += 4;
+    const cellColor = (strong) => (v) => (v ? (strong ? STATUS.risk.color : C.body) : C.muted);
+    l.table([
+      { key: 'dependency', label: '', width: 2.0, bold: true },
+      { key: 'low', label: 'Carbon thấp', width: 2.2, color: cellColor(false) },
+      { key: 'medium', label: 'Carbon trung bình', width: 2.2, color: cellColor(false) },
+      { key: 'high', label: 'Carbon cao', width: 2.2, bold: true, color: cellColor(true) }
+    ], sp.matrix || []);
+    l.h2('Nhà cung cấp xếp theo điểm tổng');
+    const bandColor = (v) => (v === 'Cao' ? STATUS.risk.color : (v === 'Trung bình' ? STATUS.watch.color : STATUS.ok.color));
+    l.table([
+      { key: 'supplier', label: 'Nhà cung cấp', width: 2.4, bold: true }, { key: 'band', label: 'Mức ưu tiên', width: 1.3, bold: true, color: bandColor },
+      { key: 'weightedScore', label: 'Điểm tổng', width: 1.0, align: 'right', format: (v) => fmt(v, 1) },
+      { key: 'dependencyPct', label: '% sản xuất phụ thuộc', width: 1.4, align: 'right', format: (v) => fmt(v, 1) },
+      { key: 'singleSource', label: 'Nguồn duy nhất', width: 1.1 }, { key: 'hazards', label: 'Hiểm họa khí hậu', width: 1.8 }
+    ], sp.ranking || []);
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

@@ -515,7 +515,35 @@ function bc08(pack) {
   return [q1, q2, q3, qualityAnswer('BC08-Q4', pack), actionAnswer('BC08-Q5', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13, 'BC-14': bc14 };
+function bc11(pack) {
+  const rows = table(pack, 'NCC');
+  const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const top = rows.find((r) => r.band === 'Cao') || rows[0];
+  const q1 = answer('BC11-Q1',
+    `${top.supplier} cần chú ý nhất: điểm tổng ${fmt(top.weightedScore, 1)}${top.singleSource === 'Có' ? ', là nguồn duy nhất' : ''}${top.dependencyPct !== null ? `, ${fmt(top.dependencyPct, 1)}% sản xuất phụ thuộc` : ''}.`,
+    [{ text: `${kpi(pack, 'KPI-01').value} nhà cung cấp ưu tiên cao`, ref: 'KPI-01' }, ...rows.slice(0, 2).map((r) => ({ text: `${r.supplier}: điểm tổng ${fmt(r.weightedScore, 1)}, mức ${lower(r.band)}`, ref: r.ref }))],
+    [], top.band === 'Cao' ? 'risk' : 'watch', 'medium');
+  const share = kpi(pack, 'KPI-03');
+  const sources = table(pack, 'NGUONSL');
+  const q2 = answer('BC11-Q2',
+    share.value === null ? 'Chưa có số liệu carbon của nhà cung cấp nào.' : `${fmt(share.value, 1)}% phát thải chuỗi cung ứng có số liệu thật từ nhà cung cấp; còn lại là ước tính, hệ số thay thế.`,
+    sources.filter((r) => r.tco2e !== null).map((r) => ({ text: `${r.source}: ${fmt(r.tco2e, 1)} tCO₂e`, ref: r.ref })),
+    [], share.value !== null && share.value >= 80 ? 'ok' : 'watch', 'medium');
+  const reqs = table(pack, 'YEUCAU').filter((r) => ['Quá hạn', 'Đang chờ', 'Đã gửi'].includes(r.status));
+  const q3 = answer('BC11-Q3',
+    reqs.length ? reqs.slice(0, 2).map((r) => `${r.supplier} ${r.status === 'Quá hạn' ? 'đã quá hạn gửi dữ liệu' : `${lower(r.status)}, hạn ${r.deadline}`}`).join('; ') + '.'
+      : 'Mọi yêu cầu dữ liệu đã gửi đều đã có phản hồi.',
+    reqs.length ? reqs.slice(0, 3).map((r) => ({ text: `${r.supplier}: ${lower(r.status)}`, ref: r.ref })) : [{ text: 'Không có yêu cầu chưa phản hồi', ref: 'KPI-05' }],
+    [], reqs.some((r) => r.status === 'Quá hạn') ? 'risk' : (reqs.length ? 'watch' : 'ok'), 'high');
+  const critical = rows.slice().sort((a, b) => (b.dependencyScore || 0) - (a.dependencyScore || 0))[0];
+  const q4 = answer('BC11-Q4',
+    `${critical.supplier}${critical.singleSource === 'Có' ? ` là nguồn duy nhất cho ${lower(critical.category)}` : ''}, ${fmt(critical.dependencyPct, 1)}% sản xuất phụ thuộc; điểm khí hậu ${fmt(critical.climateScore, 1)}${critical.hazards ? ` (${lower(critical.hazards)})` : ''}.`,
+    [{ text: `${critical.supplier}: điểm phụ thuộc ${fmt(critical.dependencyScore, 1)}, điểm khí hậu ${fmt(critical.climateScore, 1)}`, ref: critical.ref }],
+    critical.singleSource === 'Có' ? [`Lập kế hoạch dự phòng nguồn cung cho ${lower(critical.category)}`] : [], critical.band === 'Cao' ? 'risk' : 'watch', 'medium');
+  return [q1, q2, q3, q4, actionAnswer('BC11-Q5', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-11': bc11, 'BC-13': bc13, 'BC-14': bc14 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

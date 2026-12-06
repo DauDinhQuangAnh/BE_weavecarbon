@@ -8,10 +8,11 @@ const bc07 = require('./bc07');
 const bc09 = require('./bc09');
 const bc10 = require('./bc10');
 const bc08 = require('./bc08');
+const bc11 = require('./bc11');
 const bc13 = require('./bc13');
 const bc14 = require('./bc14');
 
-const BUILDERS = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13, 'BC-14': bc14 };
+const BUILDERS = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-11': bc11, 'BC-13': bc13, 'BC-14': bc14 };
 
 function builderFor(code) {
   const builder = BUILDERS[code];

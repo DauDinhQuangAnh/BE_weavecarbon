@@ -296,6 +296,33 @@ const DEFINITIONS = [
     references: ['ISO 14067:2018', 'ISO 14064-3:2019 (xác minh)', 'GHG Protocol Product Standard']
   },
   {
+    code: 'BC-11',
+    wave: 4,
+    title: 'Nhà cung cấp & mức độ trọng yếu',
+    shortTitle: 'Nhà cung cấp',
+    purpose: 'Cho biết nhà cung cấp nào quan trọng nhất xét theo carbon, rủi ro khí hậu và mức phụ thuộc, và dữ liệu nhà cung cấp đã đủ chưa (phục vụ Scope 3).',
+    audience: 'Mua hàng, phụ trách ESG — theo quý hoặc năm.',
+    subject: 'supplier',
+    params: [
+      { key: 'period', label: 'Kỳ', type: 'text', required: false, placeholder: '2026 hoặc 2026-Q4', help: 'Để trống = lần chấm điểm mới nhất của mỗi nhà cung cấp.' },
+      { key: 'modelReference', label: 'Mô hình trọng số', type: 'text', required: false, help: 'Mã mô hình đã duyệt; để trống = mô hình đã duyệt mới nhất.' },
+      { key: 'supplierGroup', label: 'Nhóm nhà cung cấp', type: 'text', required: false, placeholder: 'Vải', help: 'Nhóm mua hàng; để trống = mọi nhóm.' }
+    ],
+    questions: questions('BC11', [
+      { text: 'Tóm lại, những nhà cung cấp nào cần chú ý nhất và vì sao?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Bao nhiêu phần phát thải chuỗi cung ứng đã có số liệu thật từ nhà cung cấp?', basis: 'Sheet Độ phủ dữ liệu' },
+      { text: 'Nhà cung cấp nào chưa phản hồi yêu cầu dữ liệu?', basis: 'Sheet Yêu cầu dữ liệu' },
+      { text: 'Nếu một nhà cung cấp quan trọng gặp sự cố khí hậu, ảnh hưởng đến sản xuất ra sao?', basis: 'Điểm phụ thuộc và điểm khí hậu' },
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Khuyên ngừng hợp tác với nhà cung cấp'],
+    scopeNotes: [
+      'Điểm trọng yếu tính theo mô hình trọng số đã duyệt; điểm của từng nhà cung cấp chưa được chuyên gia rà soát.',
+      'Số liệu carbon của nhà cung cấp có thể là số do nhà cung cấp gửi, số ước tính hoặc hệ số thay thế — được tách riêng.'
+    ],
+    references: ['GHG Protocol Scope 3 Standard', 'GHG Protocol Corporate Value Chain (Scope 3) — dữ liệu riêng của nhà cung cấp']
+  },
+  {
     code: 'BC-13',
     wave: 3,
     title: 'Bộ hồ sơ lô hàng xuất khẩu',

@@ -25,6 +25,7 @@ describe('buildWorkbook', () => {
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }],
     ['BC-08', { cnCode: '72085100' }],
+    ['BC-11', {}],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s: Tổng quan first, method sheet last, at most 8 sheets', async (code, params) => {
@@ -84,6 +85,7 @@ describe('buildWorkbook', () => {
     ['BC-03', { reportingYear: 2025 }],
     ['BC-10', { recipient: 'buyer' }],
     ['BC-08', { cnCode: '72085100' }],
+    ['BC-11', {}],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s: Tổng quan carries the data-quality figures printed in the PDF (QUALITY)', async (code, params) => {

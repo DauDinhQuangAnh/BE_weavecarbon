@@ -482,3 +482,46 @@ describe('BC-08 CBAM loader', () => {
       .toMatchObject({ ok: false, code: 'AI_REPORT_NO_EMBEDDED_DATA' });
   });
 });
+
+describe('BC-11 supplier criticality loader', () => {
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    carbon_climate_criticality_model_revisions: [{ id: 'm1', model_reference: 'MH-1', revision: 2, carbon_weight_percent: '40', climate_weight_percent: '30', dependency_weight_percent: '30',
+      medium_threshold: '40', high_threshold: '70', approval_status: 'approved', rationale: 'r', normalization_policy: 'p' }],
+    carbon_climate_criticality_snapshots: [{ supplier_reference: 'NCC-01', legal_name: 'Công ty Dệt Nam Phong', trading_name: 'Dệt Nam Phong', country_code: 'VN', tier: 1,
+      category: 'Vải', material: 'Vải', spend_percent: '35', production_dependency_percent: '60', single_source: true, dependent_sku_count: 18,
+      carbon_score: '82', climate_score: '64', dependency_score: '88', weighted_score: '78.4', priority_band: 'high', period_start: '2026-07-01', period_end: '2026-12-31',
+      review_status: 'needs_specialist_review', hazards: ['heat'], gross_kg_co2e: '412000', source_kind: 'supplier_specific', data_quality_level: 'L2' }],
+    supplier_requests: [{ supplier_name: 'công ty dệt nam phong', material_supplied: 'Vải', required_data: ['x'], deadline: '2026-11-30', status: 'received', sent_at: '2026-11-01' },
+      { supplier_name: 'Nhà cung cấp khác', material_supplied: 'y', required_data: [], deadline: null, status: 'sent', sent_at: null }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('approved model, latest score per supplier with carbon source and hazards; requests matched by name; all scoped to the company', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-11', COMPANY_ID, { period: '2026-Q4' });
+    expect(result.ok).toBe(true);
+    expect(result.source.model).toMatchObject({ model_reference: 'MH-1', medium_threshold: 40, high_threshold: 70, approval_status: 'approved' });
+    expect(result.source.suppliers[0]).toMatchObject({ supplier_reference: 'NCC-01', name: 'Dệt Nam Phong', carbon_score: 82, weighted_score: 78.4, production_dependency_percent: 60,
+      hazards: ['heat'], carbon: { gross_kg_co2e: 412000, source_kind: 'supplier_specific', data_quality_level: 'L2' } });
+    expect(result.source.requests.map((r) => r.supplier_name)).toEqual(['Dệt Nam Phong']);
+    const modelCall = db.calls.find((c) => /FROM carbon_climate_criticality_model_revisions/.test(c.sql));
+    expect(modelCall.sql).toMatch(/approval_status = 'approved'/);
+    const scoreCall = db.calls.find((c) => /FROM carbon_climate_criticality_snapshots/.test(c.sql));
+    expect(scoreCall.sql).toMatch(/DISTINCT ON \(sr\.supplier_reference\)/);
+    expect(scoreCall.params).toEqual([COMPANY_ID, 'm1', '2026-10-01', '2026-12-31']);
+    for (const c of db.calls) {
+      expect(c.params[0]).toBe(COMPANY_ID);
+      expect(c.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('named model must be approved; no approved model blocks', async () => {
+    const db = fakeDb(tables());
+    await loadSource(db, 'BC-11', COMPANY_ID, { modelReference: 'MH-1' });
+    expect(db.calls.find((c) => /FROM carbon_climate_criticality_model_revisions/.test(c.sql)).params).toEqual([COMPANY_ID, 'MH-1']);
+    expect(await loadSource(fakeDb({ companies: [{ name: 'ACME' }], carbon_climate_criticality_model_revisions: [] }), 'BC-11', COMPANY_ID, {}))
+      .toMatchObject({ ok: false, code: 'AI_REPORT_NO_APPROVED_MODEL' });
+  });
+});

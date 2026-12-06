@@ -62,3 +62,11 @@ describe('normalizeParams — BC-08', () => {
     expect(normalizeParams('BC-08', { cnCode: '72085100', period: '06/2026' })).toEqual({ error: 'Kỳ không hợp lệ (YYYY hoặc YYYY-Qn).' });
   });
 });
+
+describe('normalizeParams — BC-11', () => {
+  test('model, period (year or quarter) and supplier group are optional', () => {
+    expect(normalizeParams('BC-11', {})).toEqual({ value: {} });
+    expect(normalizeParams('BC-11', { modelReference: ' MH-1 ', period: '2026-q4', supplierGroup: ' Vải ' })).toEqual({ value: { modelReference: 'MH-1', period: '2026-Q4', supplierGroup: 'Vải' } });
+    expect(normalizeParams('BC-11', { period: '11/2026' })).toEqual({ error: 'Kỳ không hợp lệ (YYYY hoặc YYYY-Qn).' });
+  });
+});

@@ -18,6 +18,7 @@ const PARAMS = {
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' },
   'BC-08': { cnCode: '72085100' },
+  'BC-11': {},
   'BC-13': {},
   'BC-14': { market: 'EU' }
 };
@@ -37,7 +38,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -113,6 +114,16 @@ describe('renderPdf', () => {
     // Ô KPI không làm tròn 0,297 thành 0,3 hay 0,772 thành 0,77.
     expect(flat).not.toMatch(/(^|\s)(0,3|0,77|0,29)(\s|$)/);
     expect(flat).not.toMatch(/EUR|€|giá chứng chỉ (là|:)/);
+  });
+
+  test('BC-11 special page: supplier grid by carbon and dependency, then the ranking', async () => {
+    const { text } = await render('BC-11');
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/Ma trận nhà cung cấp/);
+    expect(flat).toMatch(/Carbon cao/);
+    expect(flat).toMatch(/Phụ thuộc cao/);
+    expect(flat).toMatch(/Bao bì Minh Phát, Phụ liệu Á Châu/);
+    expect(flat).toMatch(/78,4/);
   });
 
   test('BC-14 special page: requirement × dossier matrix, with the specialist-confirmation caveat', async () => {

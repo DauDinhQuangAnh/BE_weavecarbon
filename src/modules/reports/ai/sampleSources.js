@@ -582,7 +582,41 @@ function bc08Sample(params = {}) {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
+function bc11Sample() {
+  const sup = (supplier_reference, name, category, material, spend_percent, production_dependency_percent, single_source, dependent_sku_count,
+    [carbon_score, climate_score, dependency_score, weighted_score, priority_band], hazards, carbon) => ({
+    supplier_reference, name, country_code: 'VN', tier: 1, category, material, spend_percent, production_dependency_percent, single_source, dependent_sku_count,
+    carbon_score, climate_score, dependency_score, weighted_score, priority_band, period_start: '2026-07-01', period_end: '2026-12-31', review_status: 'needs_specialist_review',
+    hazards, carbon
+  });
+  return {
+    asOf: '2026-12-04',
+    model: { model_reference: 'MH-TRONGYEU', revision: 2, carbon_weight_percent: 40, climate_weight_percent: 30, dependency_weight_percent: 30,
+      medium_threshold: 40, high_threshold: 70, normalization_policy: 'min_max_0_100', rationale: 'Ưu tiên carbon vì buyer EU hỏi Scope 3.', approval_status: 'approved' },
+    suppliers: [
+      sup('NCC-01', 'Dệt Nam Phong', 'Vải', 'Vải cotton dệt kim', 35, 60, true, 18, [82, 64, 88, 78.4, 'high'], ['heat', 'extreme_rainfall'],
+        { gross_kg_co2e: 412000, source_kind: 'supplier_specific', data_quality_level: 'L2' }),
+      sup('NCC-02', 'Sợi Hòa Bình', 'Sợi', 'Sợi cotton chải kỹ', 22, 45, false, 12, [70, 48, 55, 58.9, 'medium'], ['drought'],
+        { gross_kg_co2e: 286000, source_kind: 'estimated', data_quality_level: 'L4' }),
+      sup('NCC-03', 'Nhuộm Sài Gòn', 'Gia công', 'Nhuộm và hoàn tất vải', 12, 30, true, 9, [58, 81, 52, 63.1, 'medium'], ['heat', 'extreme_rainfall'],
+        { gross_kg_co2e: 145000, source_kind: 'proxy', data_quality_level: 'L5' }),
+      sup('NCC-04', 'Bao bì Minh Phát', 'Bao bì', 'Thùng carton', 6, 10, false, 30, [25, 30, 18, 24.4, 'low'], [],
+        { gross_kg_co2e: 38000, source_kind: 'supplier_specific', data_quality_level: 'L3' }),
+      sup('NCC-05', 'Phụ liệu Á Châu', 'Phụ liệu', 'Nút, khóa kéo', 5, 8, false, 25, [15, 22, 12, 16.2, 'low'], [], null)
+    ],
+    requests: [
+      { supplier_name: 'Nhuộm Sài Gòn', material_supplied: 'Nhuộm và hoàn tất vải', required_data: ['Điện năng tiêu thụ', 'Lượng hóa chất nhuộm'], deadline: '2026-11-30', status: 'overdue', sent_at: '2026-11-01' },
+      { supplier_name: 'Sợi Hòa Bình', material_supplied: 'Sợi cotton chải kỹ', required_data: ['Phát thải trên mỗi tấn sợi'], deadline: '2026-12-20', status: 'waiting', sent_at: '2026-11-20' },
+      { supplier_name: 'Dệt Nam Phong', material_supplied: 'Vải cotton dệt kim', required_data: ['Phát thải trên mỗi mét vải'], deadline: '2026-10-31', status: 'received', sent_at: '2026-10-01' },
+      { supplier_name: 'Phụ liệu Á Châu', material_supplied: 'Nút, khóa kéo', required_data: ['Danh mục vật liệu'], deadline: '2026-11-15', status: 'received', sent_at: '2026-10-20' }
+    ],
+    dqlRows: [{ subject_type: 'supplier', subject_reference: 'Dệt Nam Phong', data_quality_level: 'L2', overall_score: 2.2 },
+      { subject_type: 'supplier', subject_reference: 'Nhuộm Sài Gòn', data_quality_level: 'L5', overall_score: 4.6 }],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-11': bc11Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

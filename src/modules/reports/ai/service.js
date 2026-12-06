@@ -73,6 +73,13 @@ function normalizeParams(code, raw = {}) {
       const recipient = p.recipient === 'verifier' ? 'verifier' : 'buyer';
       return { value: { ...(productId ? { productId } : {}), recipient } };
     }
+    case 'BC-11': {
+      const period = String(p.period || '').trim().toUpperCase();
+      if (period && !/^\d{4}(-Q[1-4])?$/.test(period)) return { error: 'Kỳ không hợp lệ (YYYY hoặc YYYY-Qn).' };
+      const modelReference = String(p.modelReference || '').trim().slice(0, 120);
+      const supplierGroup = String(p.supplierGroup || '').trim().slice(0, 120);
+      return { value: { ...(period ? { period } : {}), ...(modelReference ? { modelReference } : {}), ...(supplierGroup ? { supplierGroup } : {}) } };
+    }
     case 'BC-13': {
       const shipmentReference = String(p.shipmentReference || '').trim().slice(0, 120);
       return { value: shipmentReference ? { shipmentReference } : {} };

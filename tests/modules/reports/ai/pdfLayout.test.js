@@ -143,6 +143,7 @@ describe('PDF layout with long labels', () => {
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }],
     ['BC-08', { cnCode: '72085100' }],
+    ['BC-11', {}],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s: cover table of contents points at the pages where each section starts', async (code, params) => {
@@ -170,6 +171,7 @@ describe('PDF layout with long labels', () => {
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }],
     ['BC-08', { cnCode: '72085100' }],
+    ['BC-11', {}],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s: the version block never sits alone on the last page', async (code, params) => {
@@ -180,7 +182,7 @@ describe('PDF layout with long labels', () => {
     expect(version.y).toBeLessThan(scope.y);
   });
 
-  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-05': { includeTransport: 'yes' }, 'BC-06': { reportingYear: 2026 }, 'BC-07': {}, 'BC-09': {}, 'BC-10': { recipient: 'verifier' }, 'BC-08': { cnCode: '72085100' }, 'BC-13': {}, 'BC-14': { market: 'EU' } };
+  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-05': { includeTransport: 'yes' }, 'BC-06': { reportingYear: 2026 }, 'BC-07': {}, 'BC-09': {}, 'BC-10': { recipient: 'verifier' }, 'BC-08': { cnCode: '72085100' }, 'BC-11': {}, 'BC-13': {}, 'BC-14': { market: 'EU' } };
 
   test.each(Object.keys(SAMPLE_PARAMS))('%s: cover "File đi kèm" file name stays on one line', async (code) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
