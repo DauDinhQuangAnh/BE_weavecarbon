@@ -17,7 +17,8 @@ const PARAMS = {
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' },
-  'BC-13': {}
+  'BC-13': {},
+  'BC-14': { market: 'EU' }
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
 
@@ -35,7 +36,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-09', 'BC-10', 'BC-13'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -99,6 +100,16 @@ describe('renderPdf', () => {
     expect(text).toContain('Phát thải lũy kế so với hạn ngạch');
     expect(text).toContain('Hạn ngạch chia đều');
     expect(text).toContain('Sáng kiến tính vào vị thế');
+  });
+
+  test('BC-14 special page: requirement × dossier matrix, with the specialist-confirmation caveat', async () => {
+    const { text } = await render('BC-14');
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/Ma trận yêu cầu/);
+    expect(flat).toMatch(/Có khả năng áp dụng/);
+    expect(flat).toMatch(/Cần chuyên gia xác nhận/);
+    expect(flat).toMatch(/Sắp hết hạn \(31\/12\/2026\)/);
+    expect(flat).toMatch(/không phải kết luận pháp lý/);
   });
 
   test('BC-13 special page: cross-check table with match / mismatch lights and the document checklist', async () => {

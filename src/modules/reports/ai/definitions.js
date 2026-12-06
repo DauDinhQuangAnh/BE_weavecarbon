@@ -290,6 +290,34 @@ const DEFINITIONS = [
       'WeaveCarbon chuẩn bị dữ liệu để bàn giao cho broker / nhà nhập khẩu, không nộp trực tiếp cho cơ quan hải quan.'
     ],
     references: ['Incoterms 2020', 'Hệ thống VNACCS/VCIS (dữ liệu bàn giao)', 'EU Union Customs Code — ICS2', 'Hiệp định EVFTA — quy tắc xuất xứ']
+  },
+  {
+    code: 'BC-14',
+    wave: 3,
+    title: 'Tuân thủ sản phẩm theo thị trường',
+    shortTitle: 'Tuân thủ thị trường',
+    purpose: 'Với một sản phẩm và một thị trường: những yêu cầu nào có khả năng áp dụng, yêu cầu nào đã có hồ sơ, còn thiếu gì.',
+    audience: 'Xuất khẩu, chất lượng — khi chuẩn bị bán sản phẩm vào một thị trường.',
+    subject: 'product',
+    params: [
+      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = sản phẩm của lô hàng xuất khẩu gần nhất.', emptyLabel: 'Sản phẩm của lô hàng xuất khẩu gần nhất' },
+      { key: 'market', label: 'Thị trường', type: 'select', required: true, options: [{ value: 'EU', label: 'Liên minh châu Âu (EU)' }] },
+      { key: 'assessmentDate', label: 'Ngày đánh giá', type: 'date', required: false, help: 'Áp dụng quy định theo ngày hiệu lực; để trống = hôm nay.' }
+    ],
+    questions: questions('BC14', [
+      { text: 'Tóm lại, sản phẩm này khi bán vào thị trường này cần lưu ý những yêu cầu nào?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Yêu cầu nào đã có hồ sơ, yêu cầu nào chưa?', basis: 'Sheet Trạng thái hồ sơ' },
+      { text: 'Có yêu cầu nào sắp có hiệu lực cần chuẩn bị trước không?', basis: 'Ngày hiệu lực trong ma trận và hạn của hồ sơ' },
+      { text: 'Các tuyên bố môi trường đang dùng (ví dụ “tái chế”) đã có hồ sơ chứng minh chưa?', basis: 'Sheet Tuyên bố môi trường' },
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Kết luận pháp lý "đã tuân thủ" hay "không cần làm gì"', 'Khẳng định một yêu cầu không áp dụng khi chưa có chuyên gia xác nhận'],
+    scopeNotes: [
+      'Bộ quy tắc sàng lọc khả năng áp dụng cho thị trường EU có phạm vi giới hạn; mỗi yêu cầu chỉ ở mức "có khả năng áp dụng, cần chuyên gia xác nhận".',
+      'Đánh giá khả năng áp dụng và tuyên bố môi trường lấy từ lô hàng xuất khẩu gần nhất có sản phẩm này; hồ sơ lấy từ chứng từ tuân thủ đã gắn với sản phẩm.',
+      'Quy định truy xuất nguồn gốc trong nước (Nghị định 37/2026 và 372/2026, hiệu lực 01/01/2027) chưa có trong bộ quy tắc.'
+    ],
+    references: ['Regulation (EU) 1007/2011', 'Regulation (EU) 2023/988 (GPSR)', 'Regulation (EC) 1907/2006 (REACH)', 'Regulation (EU) 2025/40 (PPWR)']
   }
 ].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', wave: 1, ...definition }));
 

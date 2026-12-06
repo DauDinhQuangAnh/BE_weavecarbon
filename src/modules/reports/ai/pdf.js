@@ -624,6 +624,29 @@ function specialBlock(l, snapshot) {
       { key: 'status', label: 'Trạng thái', width: 1.9, bold: true, color: (v) => (v === 'Đã phát hành' || v === 'Đã nhận' ? STATUS.ok.color : (v === 'Chưa tạo' || v === 'Chưa có' ? STATUS.risk.color : STATUS.watch.color)) },
       { key: 'review', label: 'Duyệt gần nhất', width: 1.4 }
     ], sp.documents || []);
+  } else if (code === 'BC-14') {
+    l.pageTitle('Ma trận yêu cầu');
+    l.para('Kết quả sàng lọc tự động, không phải kết luận pháp lý: mỗi yêu cầu cần chuyên gia xác nhận trước khi dùng.', { color: C.muted, size: 9 });
+    l.doc.y += 4;
+    const decisionColor = (v) => (v === 'Cần chuyên gia xác nhận' ? STATUS.risk.color : (v === 'Có khả năng áp dụng' ? STATUS.watch.color : C.muted));
+    l.table([
+      { key: 'requirement', label: 'Yêu cầu', width: 2.6 }, { key: 'decision', label: 'Khả năng áp dụng', width: 1.9, bold: true, color: decisionColor },
+      { key: 'risk', label: 'Mức ảnh hưởng', width: 1.1 }, { key: 'evidence', label: 'Chứng cứ cần có', width: 3.2 }
+    ], sp.requirements || []);
+    l.h2('Trạng thái hồ sơ');
+    const docColor = (v) => (/^(Chưa có|Hết hạn|Bị từ chối)/.test(v) ? STATUS.risk.color : (/^Sắp hết hạn/.test(v) ? STATUS.watch.color : STATUS.ok.color));
+    l.table([
+      { key: 'document', label: 'Hồ sơ', width: 3.3 }, { key: 'required', label: 'Mức yêu cầu', width: 1.1 },
+      { key: 'status', label: 'Trạng thái', width: 2.8, bold: true, color: docColor }, { key: 'validTo', label: 'Hiệu lực đến', width: 1.3 }
+    ], sp.matrix || []);
+    if ((sp.claims || []).length) {
+      l.h2('Tuyên bố môi trường');
+      const claimColor = (v) => (/^Bị chặn|^Thiếu/.test(v) ? STATUS.risk.color : (/^Sẵn sàng/.test(v) ? STATUS.ok.color : STATUS.watch.color));
+      l.table([
+        { key: 'reference', label: 'Mã', width: 0.9 }, { key: 'text', label: 'Nội dung tuyên bố', width: 3.8 },
+        { key: 'status', label: 'Trạng thái', width: 2.8, bold: true, color: claimColor }, { key: 'evidenceCount', label: 'Bằng chứng', width: 1.0, align: 'right' }
+      ], sp.claims);
+    }
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

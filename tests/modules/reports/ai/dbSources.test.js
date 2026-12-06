@@ -392,3 +392,56 @@ describe('BC-13 export dossier loader', () => {
     expect(await loadSource(db, 'BC-13', COMPANY_ID, { shipmentReference: 'LH-1' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_EXPORT_PROFILE' });
   });
 });
+
+describe('BC-14 product × market loader', () => {
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    compliance_applicability_evaluations: [{ ruleset_version: 'R20', ruleset_coverage: 'limited', assessment_date: '2026-11-20', status: 'specialist_review_required',
+      result_snapshot: { matches: [{ code: 'EU_GPSR_BASELINE_SCOPE', decision: 'requirements_identified', risk: 'high', sourceId: 'EU-2023-988', requiredEvidenceTypes: ['risk_assessment'] }],
+        missingInputs: ['packagingMaterialComposition'], sources: [{ id: 'EU-2023-988', title: 'GPSR' }] } }],
+    environmental_claim_dossiers: [{ claim_reference: 'TB-01', revision: 2, automated_status: 'needs_information', exact_claim_text: 'Tái chế', evidence_count: '0' }],
+    product_compliance_documents: [{ document_code: 'GPSR_TECH_FILE', status: 'verified', valid_to: null }],
+    compliance_document_requirements: [{ document_code: 'GPSR_TECH_FILE', document_name: 'Hồ sơ GPSR', required: true }],
+    market_product_scope: [],
+    shipment_export_lines: (sql) => (/JOIN products/.test(sql) && !/source_product_id = \$2/.test(sql)
+      ? [{ id: 'p1', sku: 'AT-01', name: 'Áo thun' }]
+      : [{ shipment_id: 'sh-1', reference_number: 'LH-1', hs_code: '610910' }]),
+    products: [{ id: 'p1', sku: 'AT-01', name: 'Áo thun' }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('defaults to the product of the latest export line; HS from its latest line; evaluation, claims and dossier of that shipment — scoped to the company', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-14', COMPANY_ID, { market: 'EU' });
+    expect(result.ok).toBe(true);
+    expect(result.source.product).toEqual({ id: 'p1', sku: 'AT-01', name: 'Áo thun', hs_code: '610910' });
+    expect(result.source.shipment.reference_number).toBe('LH-1');
+    expect(result.source.evaluation).toMatchObject({ ruleset_version: 'R20', missingInputs: ['packagingMaterialComposition'] });
+    expect(result.source.evaluation.matches[0].code).toBe('EU_GPSR_BASELINE_SCOPE');
+    expect(result.source.sources).toEqual([{ id: 'EU-2023-988', title: 'GPSR' }]);
+    expect(result.source.claims[0]).toMatchObject({ claim_reference: 'TB-01', evidence_count: 0 });
+    expect(db.calls.find((c) => /FROM environmental_claim_dossiers/.test(c.sql)).sql).toMatch(/DISTINCT ON \(claim_reference\)/);
+    for (const call of db.calls.filter((c) => !/FROM compliance_document_requirements/.test(c.sql))) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+    // Danh mục yêu cầu là bảng tham chiếu chung, chỉ lọc theo thị trường đang hoạt động.
+    expect(db.calls.find((c) => /FROM compliance_document_requirements/.test(c.sql))).toMatchObject({ params: ['EU'] });
+  });
+
+  test('assessment date limits which evaluation is used', async () => {
+    const db = fakeDb(tables());
+    await loadSource(db, 'BC-14', COMPANY_ID, { market: 'EU', productId: 'p1', assessmentDate: '2026-11-25' });
+    const call = db.calls.find((c) => /FROM compliance_applicability_evaluations/.test(c.sql));
+    expect(call.sql).toMatch(/assessment_date <= \$3/);
+    expect(call.params).toEqual([COMPANY_ID, 'sh-1', '2026-11-25']);
+  });
+
+  test('blocked without a product or without an HS code', async () => {
+    expect(await loadSource(fakeDb({ companies: [{ name: 'ACME' }], products: [], shipment_export_lines: [] }), 'BC-14', COMPANY_ID, { market: 'EU', productId: 'p9' }))
+      .toMatchObject({ ok: false, code: 'AI_REPORT_NO_PRODUCT' });
+    const db = fakeDb({ companies: [{ name: 'ACME' }], products: [{ id: 'p1', sku: 'A', name: 'A' }], shipment_export_lines: [], market_product_scope: [] });
+    expect(await loadSource(db, 'BC-14', COMPANY_ID, { market: 'EU', productId: 'p1' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_HS_CODE' });
+  });
+});

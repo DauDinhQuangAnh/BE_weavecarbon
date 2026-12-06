@@ -43,3 +43,11 @@ describe('normalizeParams — BC-13', () => {
     expect(normalizeParams('BC-13', { shipmentReference: ' LH-1 ' })).toEqual({ value: { shipmentReference: 'LH-1' } });
   });
 });
+
+describe('normalizeParams — BC-14', () => {
+  test('product optional, market EU by default, assessment date optional', () => {
+    expect(normalizeParams('BC-14', {})).toEqual({ value: { market: 'EU' } });
+    expect(normalizeParams('BC-14', { productId: ' p1 ', market: 'EU', assessmentDate: '2026-11-20' })).toEqual({ value: { productId: 'p1', market: 'EU', assessmentDate: '2026-11-20' } });
+    expect(normalizeParams('BC-14', { assessmentDate: '20/11/2026' })).toEqual({ error: 'Ngày đánh giá không hợp lệ (YYYY-MM-DD).' });
+  });
+});

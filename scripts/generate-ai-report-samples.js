@@ -19,7 +19,8 @@ const PARAMS = {
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' },
-  'BC-13': {}
+  'BC-13': {},
+  'BC-14': { market: 'EU' }
 };
 const COMPANY = '00000000-0000-4000-8000-000000000001';
 

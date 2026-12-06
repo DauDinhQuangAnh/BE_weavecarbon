@@ -511,7 +511,50 @@ function bc13Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-13': bc13Sample };
+function bc14Sample() {
+  const match = (code, decision, risk, sourceId, requiredEvidenceTypes) => ({ code, decision, risk, sourceId, requiredEvidenceTypes, reason: '' });
+  return {
+    asOf: '2026-12-04',
+    market: 'EU',
+    product: { id: 'sample-p1', sku: 'AT-COT-01', name: 'Áo thun cotton', hs_code: '610910' },
+    shipment: { reference_number: 'LH-2026-118' },
+    evaluation: {
+      ruleset_version: 'R20-EU-APPLICABILITY-2026.09.5', ruleset_coverage: 'limited', assessment_date: '2026-11-20', status: 'specialist_review_required', review_decision: null,
+      matches: [
+        match('EU_TEXTILE_FIBRE_LABEL_SCOPE', 'requirements_identified', 'high', 'EU-1007-2011', ['fibre_composition_test', 'label_artwork']),
+        match('EU_GPSR_BASELINE_SCOPE', 'requirements_identified', 'high', 'EU-2023-988', ['risk_assessment', 'economic_operator_identity', 'traceability_record', 'warning_language_plan']),
+        match('EU_REACH_SUBSTANCE_SCREEN', 'specialist_review_required', 'high', 'EC-1907-2006', ['material_substance_inventory', 'current_reach_list_version', 'supplier_declaration_or_lab_evidence']),
+        match('EU_PPWR_PACKAGING_SCOPE', 'requirements_identified', 'medium', 'EU-2025-40', ['packaging_material_declaration']),
+        match('EU_PPWR_PRODUCER_ROLE_AND_EPR', 'specialist_review_required', 'medium', 'EU-2025-40', ['producer_registration'])
+      ],
+      missingInputs: ['packagingMaterialComposition']
+    },
+    sources: [
+      { id: 'EU-1007-2011', title: 'Regulation (EU) No 1007/2011 — textile fibre names and labelling' },
+      { id: 'EU-2023-988', title: 'Regulation (EU) 2023/988 — general product safety' },
+      { id: 'EC-1907-2006', title: 'Regulation (EC) No 1907/2006 — REACH' },
+      { id: 'EU-2025-40', title: 'Regulation (EU) 2025/40 — packaging and packaging waste' }
+    ],
+    catalogue: [
+      { document_code: 'FIBRE_LABEL', document_name: 'Hồ sơ nhãn thành phần sợi', required: true, regulation_reference: 'Regulation (EU) 1007/2011' },
+      { document_code: 'GPSR_TECH_FILE', document_name: 'Hồ sơ kỹ thuật an toàn sản phẩm (GPSR)', required: true, regulation_reference: 'Regulation (EU) 2023/988' },
+      { document_code: 'REACH_DECL', document_name: 'Cam kết REACH / kết quả thử nghiệm hóa chất', required: true, regulation_reference: 'Regulation (EC) 1907/2006' },
+      { document_code: 'PACKAGING_EPR', document_name: 'Đăng ký EPR bao bì tại nước bán', required: false, regulation_reference: 'Regulation (EU) 2025/40' }
+    ],
+    productDocs: [
+      { document_code: 'FIBRE_LABEL', status: 'verified', valid_from: '2026-01-10', valid_to: null },
+      { document_code: 'REACH_DECL', status: 'uploaded', valid_from: '2026-01-01', valid_to: '2026-12-31' }
+    ],
+    claims: [
+      { claim_reference: 'TB-01', revision: 2, automated_status: 'ready_for_legal_review', exact_claim_text: 'Áo làm từ 95% cotton hữu cơ có chứng nhận', communication_start: '2027-01-01', communication_end: '2027-12-31', evidence_count: 3 },
+      { claim_reference: 'TB-02', revision: 1, automated_status: 'blocked_prohibited', exact_claim_text: 'Sản phẩm xanh cho Trái Đất', communication_start: '2027-01-01', communication_end: null, evidence_count: 0 }
+    ],
+    dqlRows: [{ subject_type: 'activity', subject_reference: 'Thành phần vật liệu áo thun', data_quality_level: 'L3', overall_score: 3.4 }],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

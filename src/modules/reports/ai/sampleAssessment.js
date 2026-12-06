@@ -419,6 +419,7 @@ function bc13(pack) {
   const checks = table(pack, 'DOICHIEU');
   const fields = table(pack, 'TRUONG');
   const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const upper = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
   const missingDocs = docs.filter((d) => d.required === 'Cần có' && (d.status === 'Chưa tạo' || d.status === 'Chưa có'));
   const q1 = answer('BC13-Q1',
     missingDocs.length ? `Bộ hồ sơ chưa đủ: mới có ${fmt(ready.value, 0)} chứng từ cần có đã sẵn sàng, còn thiếu ${lower(missingDocs[0].document)}.`
@@ -429,7 +430,7 @@ function bc13(pack) {
   const hsRow = checks.find((c) => c.indicator === 'Mã HS');
   const value = (v) => (v === null || v === undefined ? '—' : fmt(v, 0));
   const q2 = answer('BC13-Q2',
-    `${diffs.length ? `${diffs.map((c) => lower(c.indicator.replace(/ \(.*\)$/, ''))).join(', ')} đang lệch giữa các chứng từ` : 'Số kiện, trọng lượng và giá trị khớp nhau'}${hsRow && hsRow.status !== 'Khớp' ? '; mã HS còn dòng chưa xác nhận' : ''}.`,
+    `${diffs.length ? `${upper(diffs.map((c) => lower(c.indicator.replace(/ \(.*\)$/, ''))).join(', '))} đang lệch giữa các chứng từ` : 'Số kiện, trọng lượng và giá trị khớp nhau'}${hsRow && hsRow.status !== 'Khớp' ? '; mã HS còn dòng chưa xác nhận' : ''}.`,
     [...diffs.map((c) => ({ text: `${c.indicator}: phiếu đóng gói ${value(c.b)}, vận đơn ${value(c.c)}`, ref: c.ref })),
       ...(hsRow && hsRow.status !== 'Khớp' ? [{ text: hsRow.note, ref: hsRow.ref }] : []),
       ...(!diffs.length ? checks.filter((c) => c.status === 'Khớp').slice(0, 1).map((c) => ({ text: `${c.indicator}: khớp`, ref: c.ref })) : [])],
@@ -446,7 +447,42 @@ function bc13(pack) {
   return [q1, q2, q3, q4, actionAnswer('BC13-Q5', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13 };
+function bc14(pack) {
+  const applicable = kpi(pack, 'KPI-01');
+  const specialist = kpi(pack, 'KPI-02');
+  const have = kpi(pack, 'KPI-03');
+  const reqs = table(pack, 'YEUCAU');
+  const docs = table(pack, 'HOSO');
+  const claims = table(pack, 'TUYENBO');
+  const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const q1 = answer('BC14-Q1',
+    applicable.value === null ? 'Chưa có đánh giá khả năng áp dụng cho thị trường này nên chưa biết cần lưu ý yêu cầu nào.'
+      : `Có ${fmt(applicable.value, 0)} yêu cầu có khả năng áp dụng, trong đó ${fmt(specialist.value, 0)} yêu cầu cần chuyên gia xác nhận.`,
+    applicable.value === null ? [{ text: 'Chưa có đánh giá khả năng áp dụng', ref: 'KPI-01' }]
+      : [{ text: `${fmt(applicable.value, 0)} yêu cầu có khả năng áp dụng`, ref: 'KPI-01' }, ...reqs.slice(0, 2).map((r) => ({ text: `${r.requirement}: ${lower(r.decision)}`, ref: r.ref }))],
+    [], applicable.value === null ? 'missing' : 'watch', 'medium');
+  const missing = docs.filter((d) => d.required === 'Bắt buộc' && /^(Chưa có|Hết hạn|Bị từ chối)/.test(d.status));
+  const q2 = answer('BC14-Q2',
+    missing.length ? `Mới có ${fmt(have.value, 0)} hồ sơ bắt buộc; còn thiếu ${lower(missing[0].document)}.` : `Đã có đủ ${fmt(have.value, 0)} hồ sơ bắt buộc trong danh mục.`,
+    [{ text: `${fmt(have.value, 0)} hồ sơ bắt buộc đã có`, ref: 'KPI-03' }, ...missing.slice(0, 2).map((d) => ({ text: `${d.document}: ${lower(d.status)}`, ref: d.ref }))],
+    [], missing.length ? 'risk' : 'ok', 'high');
+  const soon = docs.filter((d) => /^(Sắp hết hạn|Hết hạn)/.test(d.status));
+  const q3 = answer('BC14-Q3',
+    soon.length ? `${soon[0].document} ${lower(soon[0].status)}, cần chuẩn bị bản mới trước khi giao hàng.` : 'Chưa có hồ sơ nào hết hạn hoặc sắp hết hạn.',
+    soon.length ? soon.slice(0, 2).map((d) => ({ text: `${d.document}: hiệu lực đến ${d.validTo}`, ref: d.ref })) : [{ text: 'Không có hồ sơ sắp hết hạn', ref: 'KPI-04' }],
+    [], soon.length ? 'watch' : 'ok', 'high');
+  const blocked = claims.filter((c) => /^Bị chặn|^Thiếu/.test(c.status));
+  const ready = claims.filter((c) => /^Sẵn sàng/.test(c.status));
+  const q4 = answer('BC14-Q4',
+    !claims.length ? 'Chưa có tuyên bố môi trường nào được đăng ký cho sản phẩm này.'
+      : (blocked.length ? `Tuyên bố ${blocked[0].reference} chưa dùng được; ${ready.length ? `${ready[0].reference} đã sẵn sàng cho pháp chế rà soát.` : 'chưa tuyên bố nào sẵn sàng.'}`
+        : 'Các tuyên bố đã có hồ sơ chứng minh và chờ pháp chế rà soát.'),
+    claims.length ? claims.slice(0, 3).map((c) => ({ text: `${c.reference}: ${lower(c.status)}`, ref: c.ref })) : [{ text: 'Không có tuyên bố môi trường', ref: 'KPI-05' }],
+    blocked.length ? [`Bỏ hoặc viết lại tuyên bố ${blocked[0].reference} trước khi dùng`] : [], blocked.length ? 'risk' : (claims.length ? 'ok' : 'missing'), 'medium');
+  return [q1, q2, q3, q4, actionAnswer('BC14-Q5', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13, 'BC-14': bc14 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

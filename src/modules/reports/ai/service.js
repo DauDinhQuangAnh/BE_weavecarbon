@@ -77,6 +77,12 @@ function normalizeParams(code, raw = {}) {
       const shipmentReference = String(p.shipmentReference || '').trim().slice(0, 120);
       return { value: shipmentReference ? { shipmentReference } : {} };
     }
+    case 'BC-14': {
+      const productId = String(p.productId || '').trim();
+      const assessmentDate = String(p.assessmentDate || '').trim();
+      if (assessmentDate && !/^\d{4}-\d{2}-\d{2}$/.test(assessmentDate)) return { error: 'Ngày đánh giá không hợp lệ (YYYY-MM-DD).' };
+      return { value: { ...(productId ? { productId } : {}), market: 'EU', ...(assessmentDate ? { assessmentDate } : {}) } };
+    }
     default:
       return { error: 'Loại báo cáo không tồn tại.' };
   }

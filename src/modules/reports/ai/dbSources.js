@@ -20,6 +20,16 @@ function normalizePeriod(value) {
   return s;
 }
 
+/** Ngày (Date của pg hoặc chuỗi) → 'YYYY-MM-DD', theo giờ địa phương để không lệch một ngày. */
+function isoDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  }
+  return String(value).slice(0, 10);
+}
+
 function toNumber(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
@@ -616,7 +626,80 @@ async function loadBc13(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-13': loadBc13 };
+const COMPLIANCE_GAP_PATTERN = /tuân thủ|compliance|gpsr|reach|nhãn|label|tuyên bố|claim|bao bì|packaging|thị trường/i;
+
+async function loadBc14(db, companyId, params) {
+  const market = String(params.market || 'EU').toUpperCase();
+  const [company, productRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    params.productId
+      ? db.query('SELECT id, sku, name FROM products WHERE company_id = $1 AND id = $2 LIMIT 1', [companyId, String(params.productId)])
+      : db.query(`SELECT p.id, p.sku, p.name FROM shipment_export_lines l
+          JOIN products p ON p.id = l.source_product_id AND p.company_id = l.company_id
+          WHERE l.company_id = $1 ORDER BY l.created_at DESC LIMIT 1`, [companyId]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const productRow = productRes.rows[0] || null;
+  if (!productRow) return { company, product: null };
+  const [lineRes, scopeRes, catalogueRes, docsRes] = await Promise.all([
+    // Lô hàng xuất khẩu gần nhất có sản phẩm này: nguồn mã HS, đánh giá khả năng áp dụng và tuyên bố môi trường.
+    db.query(`SELECT l.shipment_id, l.hs_code, s.reference_number FROM shipment_export_lines l
+        JOIN shipments s ON s.id = l.shipment_id AND s.company_id = l.company_id
+        WHERE l.company_id = $1 AND l.source_product_id = $2 ORDER BY s.created_at DESC, l.line_number LIMIT 1`, [companyId, productRow.id]),
+    db.query(`SELECT mps.hs_code FROM market_product_scope mps JOIN products p ON p.id = mps.product_id
+        WHERE p.company_id = $1 AND mps.product_id = $2 AND COALESCE(mps.hs_code, '') <> '' ORDER BY mps.updated_at DESC LIMIT 1`, [companyId, productRow.id]),
+    // Danh mục yêu cầu là bảng tham chiếu dùng chung cho mọi doanh nghiệp (không có company_id).
+    db.query(`SELECT document_code, document_name, document_type, required, regulation_reference
+        FROM compliance_document_requirements WHERE market_code = $1 AND is_active ORDER BY required DESC, document_code`, [market]),
+    db.query(`SELECT DISTINCT ON (d.document_code) d.document_code, d.document_name, d.status, d.valid_from, d.valid_to
+        FROM product_compliance_documents pcd JOIN compliance_documents d ON d.id = pcd.compliance_document_id AND d.company_id = pcd.company_id
+        WHERE pcd.company_id = $1 AND pcd.product_id = $2 AND pcd.market_code = $3 ORDER BY d.document_code, d.updated_at DESC`, [companyId, productRow.id, market])
+  ]);
+  const line = lineRes.rows[0] || null;
+  const hsCode = String(line?.hs_code || scopeRes.rows[0]?.hs_code || '').trim();
+  const product = { ...productRow, hs_code: hsCode };
+  let evaluation = null;
+  let sources = [];
+  let claims = [];
+  if (line?.shipment_id) {
+    const evalArgs = [companyId, line.shipment_id, ...(params.assessmentDate ? [params.assessmentDate] : [])];
+    const [evalRes, claimsRes] = await Promise.all([
+      db.query(`SELECT e.ruleset_version, e.ruleset_coverage, e.assessment_date, e.status, e.result_snapshot,
+          (SELECT r.decision FROM compliance_applicability_reviews r WHERE r.evaluation_id = e.id AND r.company_id = e.company_id ORDER BY r.created_at DESC LIMIT 1) AS review_decision
+        FROM compliance_applicability_evaluations e WHERE e.company_id = $1 AND e.shipment_id = $2${params.assessmentDate ? ' AND e.assessment_date <= $3' : ''}
+        ORDER BY e.assessment_date DESC, e.created_at DESC LIMIT 1`, evalArgs),
+      db.query(`SELECT DISTINCT ON (claim_reference) claim_reference, revision, automated_status,
+          COALESCE(input_snapshot->>'exactClaimText', input_snapshot->>'exact_claim_text') AS exact_claim_text, communication_start, communication_end,
+          jsonb_array_length(COALESCE(evidence_snapshot, '[]'::jsonb)) AS evidence_count
+        FROM environmental_claim_dossiers WHERE company_id = $1 AND shipment_id = $2 ORDER BY claim_reference, revision DESC`, [companyId, line.shipment_id])
+    ]);
+    const e = evalRes.rows[0] || null;
+    if (e) {
+      const body = e.result_snapshot?.body || e.result_snapshot || {};
+      evaluation = { ruleset_version: e.ruleset_version, ruleset_coverage: e.ruleset_coverage, assessment_date: isoDate(e.assessment_date), status: e.status,
+        review_decision: e.review_decision || null, matches: Array.isArray(body.matches) ? body.matches : [], missingInputs: Array.isArray(body.missingInputs) ? body.missingInputs : [] };
+      sources = (Array.isArray(body.sources) ? body.sources : []).map((x) => ({ id: x.id, title: x.title || x.id }));
+    }
+    claims = claimsRes.rows.map((c) => ({ ...c, communication_start: isoDate(c.communication_start), communication_end: isoDate(c.communication_end), evidence_count: toNumber(c.evidence_count) || 0 }));
+  }
+  return {
+    company,
+    asOf: params.assessmentDate || new Date().toISOString().slice(0, 10),
+    market,
+    product,
+    shipment: line ? { reference_number: line.reference_number } : null,
+    evaluation,
+    sources,
+    catalogue: catalogueRes.rows,
+    productDocs: docsRes.rows.map((d) => ({ ...d, valid_from: isoDate(d.valid_from), valid_to: isoDate(d.valid_to) })),
+    claims,
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && COMPLIANCE_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-13': loadBc13, 'BC-14': loadBc14 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

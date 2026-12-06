@@ -15,7 +15,8 @@ describe('common snapshot shape', () => {
     ['BC-07', {}],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }],
-    ['BC-13', {}]
+    ['BC-13', {}],
+    ['BC-14', { market: 'EU' }]
   ])('%s snapshot has kpis, ≤7 sheets ending with method sheet, refs on rows', (code, params) => {
     const snapshot = buildSnapshot(code, getSampleSource(code, params), params);
     expect(snapshot.meta.code).toBe(code);
