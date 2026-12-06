@@ -16,7 +16,9 @@ const META = { reportId: 'r', snapshotSha256: 'b'.repeat(64), provider: 'sample'
 const LONG_FACILITY = 'Cong ty TNHH Det May Xanh Viet Nam — Nha may so 2 Khu cong nghiep';
 const LONG_PRODUCT = 'Áo khoác gió hai lớp chống thấm nước dành cho xuất khẩu thị trường EU';
 const PAGE_H = 841.89;
-const LEFT = 48;
+const LEFT = 42;
+const LABEL_SIZE = 9;
+const SUB_SIZE = 9;
 
 async function renderWithPositions(code, source, params) {
   const definition = getDefinition(code);
@@ -48,10 +50,10 @@ async function renderWithPositions(code, source, params) {
   return { snapshot, items, rects };
 }
 
-/** Các dòng chữ 8,5pt ở cột trái (nhãn hbars) trên mỗi trang, theo thứ tự từ trên xuống. */
+/** Các dòng chữ 9pt ở cột trái (nhãn hbars) trên mỗi trang, theo thứ tự từ trên xuống. */
 function leftLabelLines(items) {
   const byPage = new Map();
-  for (const it of items.filter((i) => Math.abs(i.x - LEFT) < 1.5 && Math.abs(i.size - 8.5) < 0.05)) {
+  for (const it of items.filter((i) => Math.abs(i.x - LEFT) < 1.5 && Math.abs(i.size - LABEL_SIZE) < 0.05)) {
     if (!byPage.has(it.page)) byPage.set(it.page, []);
     byPage.get(it.page).push(it);
   }
@@ -65,15 +67,15 @@ function expectNoOverlap(lines) {
   }
 }
 
-/** Dòng phụ 7,5pt trong thẻ KPI phải cách đáy thẻ ≥ 3pt (tính cả phần chân chữ). */
+/** Dòng phụ 9pt trong thẻ KPI phải cách đáy thẻ ≥ 3pt (tính cả phần chân chữ). */
 function expectSubLinesInsideCards(items, rects) {
-  const cards = rects.filter((r) => r.h >= 60 && r.h <= 90 && r.w > 100);
+  const cards = rects.filter((r) => r.h >= 60 && r.h <= 100 && r.w > 100);
   expect(cards.length).toBeGreaterThan(0);
   let checked = 0;
   for (const card of cards) {
     const top = PAGE_H - card.y;
     const bottom = PAGE_H - (card.y + card.h);
-    const inside = items.filter((i) => i.page === card.pageNo && Math.abs(i.size - 7.5) < 0.05 && i.x >= card.x && i.x <= card.x + card.w && i.y < top && i.y > bottom - 10);
+    const inside = items.filter((i) => i.page === card.pageNo && Math.abs(i.size - SUB_SIZE) < 0.05 && i.x >= card.x && i.x <= card.x + card.w && i.y < top && i.y > bottom - 10);
     for (const it of inside) {
       checked += 1;
       const descent = it.size * 0.25;
@@ -95,7 +97,7 @@ describe('PDF layout with long labels', () => {
     pages.forEach(expectNoOverlap);
   });
 
-  test('BC-01: KPI card sub-line ("kgCO₂e/sản phẩm · tăng …% so với kỳ trước") stays clear of the card bottom', async () => {
+  test('BC-01: KPI card sub-line ("kgCO₂e/sản phẩm · Tăng …% · Cần chú ý") stays clear of the card bottom', async () => {
     const params = { period: '2026-11' };
     const { items, rects } = await renderWithPositions('BC-01', getSampleSource('BC-01', params), params);
     expectSubLinesInsideCards(items, rects);
@@ -112,5 +114,37 @@ describe('PDF layout with long labels', () => {
     const rightEdge = 595.28 - LEFT;
     const overflow = items.filter((i) => i.x + i.width > rightEdge + 1);
     expect(overflow.map((i) => i.str)).toEqual([]);
+  });
+
+  test.each([
+    ['BC-01', { period: '2026-11' }],
+    ['BC-02', { reportingYear: 2025 }],
+    ['BC-04', { mode: 'single' }],
+    ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
+  ])('%s: cover table of contents points at the pages where each section starts', async (code, params) => {
+    const { items } = await renderWithPositions(code, getSampleSource(code, params), params);
+    const titleIs = (text) => items.find((i) => i.page > 1 && Math.abs(i.size - 21) < 0.1 && i.str.startsWith(text));
+    const dividerTitle = items.find((i) => i.page > 1 && Math.abs(i.size - 33) < 0.1 && i.str.startsWith('Kết quả & nhận định'));
+    const tocNumber = (label) => {
+      const row = items.find((i) => i.page === 1 && i.str.includes(label));
+      const num = items.find((i) => i.page === 1 && i !== row && Math.abs(i.y - row.y) < 1 && /^\d+$/.test(i.str.trim()));
+      return Number(num.str);
+    };
+    expect(tocNumber('Tóm tắt & số liệu chính')).toBe(titleIs('Tóm tắt').page);
+    expect(tocNumber('Kết quả & nhận định')).toBe(dividerTitle.page);
+    expect(tocNumber('Đề xuất ưu tiên')).toBe(titleIs('Đề xuất ưu tiên').page);
+    expect(tocNumber('Chất lượng dữ liệu & phạm vi')).toBe(titleIs('Chất lượng dữ liệu & phạm vi').page);
+  });
+
+  test.each([
+    ['BC-01', { period: '2026-11' }],
+    ['BC-02', { reportingYear: 2025 }],
+    ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
+  ])('%s: the version block never sits alone on the last page', async (code, params) => {
+    const { items } = await renderWithPositions(code, getSampleSource(code, params), params);
+    const version = items.find((i) => i.str.startsWith('Thông tin phiên bản'));
+    const scope = items.find((i) => i.str.startsWith('Phạm vi & phương pháp'));
+    expect(version.page).toBe(scope.page);
+    expect(version.y).toBeLessThan(scope.y);
   });
 });
