@@ -67,6 +67,26 @@ describe('AI report service', () => {
     expect((await service.getFile(report.id, COMPANY, 'pdf')).buffer.slice(0, 4).toString()).toBe('%PDF');
   });
 
+  test.each([
+    ['BC-11', {}, '01/07/2026–31/12/2026'],
+    ['BC-12', {}, 'Quan trắc 1995–2024'],
+    ['BC-15', { period: '2026-11' }, 'Tháng 11/2026']
+  ])('wave 4 %s with sample data runs end to end: completed, both files, nothing removed by the guard', async (code, params, periodLabel) => {
+    const { service } = setup();
+    const { report } = await service.createReport(COMPANY, USER, { code, params, useSample: true });
+    await service.runReport(report.id, COMPANY);
+    const after = await service.getReport(report.id, COMPANY);
+    expect(after).toMatchObject({ status: 'completed', hasXlsx: true, hasPdf: true, periodLabel, removedAnswers: 0 });
+    expect((await service.getFile(report.id, COMPANY, 'pdf')).buffer.slice(0, 4).toString()).toBe('%PDF');
+  });
+
+  test('BC-15: the period is required before anything is queued', async () => {
+    const { service, queue } = setup();
+    expect(await service.createReport(COMPANY, USER, { code: 'BC-15', params: {}, useSample: true }))
+      .toMatchObject({ blocked: true, code: 'AI_REPORT_INVALID_PARAMS', message: 'Kỳ báo cáo là bắt buộc.' });
+    expect(queue.tasks).toHaveLength(0);
+  });
+
   test('BC-08: a textile CN code is blocked with an explanation, even with sample data, and nothing is queued', async () => {
     const { service, queue } = setup();
     const result = await service.createReport(COMPANY, USER, { code: 'BC-08', params: { cnCode: '61091000' }, useSample: true });
