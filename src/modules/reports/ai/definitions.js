@@ -323,6 +323,32 @@ const DEFINITIONS = [
     references: ['GHG Protocol Scope 3 Standard', 'GHG Protocol Corporate Value Chain (Scope 3) — dữ liệu riêng của nhà cung cấp']
   },
   {
+    code: 'BC-12',
+    wave: 4,
+    title: 'Rủi ro khí hậu',
+    shortTitle: 'Rủi ro khí hậu',
+    purpose: 'Sàng lọc rủi ro khí hậu vật lý (nắng nóng, hạn hán, mưa cực đoan) cho cơ sở và địa điểm nhà cung cấp.',
+    audience: 'Ban giám đốc — mỗi năm hoặc khi mở cơ sở mới.',
+    subject: 'location',
+    params: [
+      { key: 'scenarioKind', label: 'Loại kịch bản', type: 'select', required: true, options: [{ value: 'historical', label: 'Quan trắc (lịch sử)' }, { value: 'projection', label: 'Dự phóng' }] },
+      { key: 'subjects', label: 'Địa điểm', type: 'select', required: true, options: [{ value: 'all', label: 'Cơ sở và nhà cung cấp' }, { value: 'facilities', label: 'Chỉ cơ sở' }, { value: 'suppliers', label: 'Chỉ nhà cung cấp' }] }
+    ],
+    questions: questions('BC12', [
+      { text: 'Tóm lại, địa điểm nào có rủi ro cao nhất và với loại hiểm họa nào?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Đánh giá này chắc chắn đến đâu (nguồn dữ liệu, độ phân giải)?', basis: 'Sheet Nguồn & mô hình' },
+      { text: 'Cơ sở hoặc nhà cung cấp nào vừa rủi ro cao vừa quan trọng với sản xuất?', basis: 'Danh sách ưu tiên + điểm phụ thuộc' },
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Dự báo một sự kiện cụ thể (ngày, nơi, cường độ)', 'Đưa ra con số thiệt hại bằng tiền khi không có dữ liệu'],
+    scopeNotes: [
+      'Dữ liệu khí hậu chưa hiệu chỉnh tại chỗ và chưa có chuyên gia duyệt: mọi kết quả là sàng lọc ban đầu.',
+      'Hệ thống mới sàng lọc nắng nóng, hạn hán, mưa cực đoan; ngập và bão chưa có trong bộ dữ liệu.',
+      'Mức phơi nhiễm và dễ tổn thương (1–5) do doanh nghiệp tự chấm kèm lý do.'
+    ],
+    references: ['ERA5-Land (Copernicus)', 'CMIP6', 'TCFD — rủi ro vật lý']
+  },
+  {
     code: 'BC-13',
     wave: 3,
     title: 'Bộ hồ sơ lô hàng xuất khẩu',

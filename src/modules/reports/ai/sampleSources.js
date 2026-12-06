@@ -616,7 +616,39 @@ function bc11Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-11': bc11Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
+function bc12Sample(params = {}) {
+  const METRIC = {
+    heat: ['Số ngày nhiệt độ tối đa trên 35°C', 'ngày/năm'], drought: ['Số ngày khô liên tiếp dài nhất', 'ngày'], extreme_rainfall: ['Lượng mưa ngày lớn nhất', 'mm']
+  };
+  const a = (hazard_type, metric_value, exposure_rating, vulnerability_rating, priority_band, rating_rationale) => ({
+    hazard_type, scenario_kind: 'historical', scenario_reference: 'ERA5-LAND-1995-2024', scenario_name: 'Quan trắc 1995–2024', horizon_start: '1995-01-01', horizon_end: '2024-12-31',
+    source_kind: 'ERA5_LAND', dataset_identifier: 'ERA5-Land daily', dataset_version: '2024.1', spatial_resolution: '0,1° (~9 km)', temporal_resolution: 'Ngày', model_name: null,
+    hazard_metric: METRIC[hazard_type][0], metric_value, metric_unit: METRIC[hazard_type][1], uncertainty_notes: 'Ô lưới thô, chưa hiệu chỉnh với trạm đo tại chỗ.',
+    exposure_rating, vulnerability_rating, priority_band, rating_rationale, screening_status: 'needs_specialist_review'
+  });
+  const loc = (kind, reference, name, dependencyPct, precision_meters, location_basis, assessments) => ({ kind, reference, name, country_code: 'VN', dependencyPct, precision_meters, location_basis, assessments });
+  const locations = [
+    loc('facility', 'CS-01', 'Nhà máy may Bình Dương', 70, 50, 'surveyed', [
+      a('heat', 62, 5, 4, 'high', 'Xưởng may không có điều hòa, ca đêm ít.'), a('extreme_rainfall', 142, 3, 3, 'medium', 'Có hệ thống thoát nước nhưng sân kho thấp.'),
+      a('drought', 38, 2, 2, 'low', 'Dùng nước máy, ít phụ thuộc nước ngầm.')]),
+    loc('facility', 'CS-02', 'Kho thành phẩm Long An', 20, 100, 'surveyed', [
+      a('extreme_rainfall', 168, 4, 4, 'high', 'Kho nằm vùng trũng, từng ngập năm 2022.'), a('heat', 55, 4, 2, 'medium', 'Hàng thành phẩm ít nhạy với nhiệt.')]),
+    loc('supplier', 'NCC-01', 'Dệt Nam Phong — Nhà máy Nam Định', 60, 200, 'supplier_declared', [
+      a('heat', 48, 4, 4, 'high', 'Máy dệt chạy liên tục, phòng máy nóng.'), a('extreme_rainfall', 155, 3, 3, 'medium', 'Gần sông, có đê bao.')]),
+    loc('supplier', 'NCC-03', 'Nhuộm Sài Gòn — Xưởng Củ Chi', 30, 5000, 'city_centroid', [
+      a('drought', 41, 3, 3, 'medium', 'Nhuộm cần nhiều nước.'), a('heat', 58, 3, 3, 'medium', 'Lò hơi làm tăng nhiệt xưởng.')])
+  ];
+  const subjects = params.subjects || 'all';
+  return {
+    asOf: '2026-12-04',
+    scenarioKind: params.scenarioKind || 'historical',
+    locations: locations.filter((l) => subjects === 'all' || (subjects === 'facilities' ? l.kind === 'facility' : l.kind === 'supplier')),
+    dqlRows: [{ subject_type: 'climate', subject_reference: 'Nhà máy may Bình Dương', data_quality_level: 'L4', overall_score: 3.8 }],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-11': bc11Sample, 'BC-12': bc12Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

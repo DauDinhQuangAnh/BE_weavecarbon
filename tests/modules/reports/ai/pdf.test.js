@@ -19,6 +19,7 @@ const PARAMS = {
   'BC-10': { recipient: 'buyer' },
   'BC-08': { cnCode: '72085100' },
   'BC-11': {},
+  'BC-12': { scenarioKind: 'historical', subjects: 'all' },
   'BC-13': {},
   'BC-14': { market: 'EU' }
 };
@@ -38,7 +39,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -124,6 +125,16 @@ describe('renderPdf', () => {
     expect(flat).toMatch(/Phụ thuộc cao/);
     expect(flat).toMatch(/Bao bì Minh Phát, Phụ liệu Á Châu/);
     expect(flat).toMatch(/78,4/);
+  });
+
+  test('BC-12 special page: location × hazard heatmap and priority list, labelled as initial screening', async () => {
+    const { text } = await render('BC-12');
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/Bảng nhiệt địa điểm × hiểm họa/);
+    expect(flat).toMatch(/Nắng nóng/);
+    expect(flat).toMatch(/Mưa cực đoan/);
+    expect(flat).toMatch(/sàng lọc ban đầu/i);
+    expect(flat).toMatch(/Danh sách ưu tiên/);
   });
 
   test('BC-14 special page: requirement × dossier matrix, with the specialist-confirmation caveat', async () => {

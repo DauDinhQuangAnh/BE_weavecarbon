@@ -525,3 +525,43 @@ describe('BC-11 supplier criticality loader', () => {
       .toMatchObject({ ok: false, code: 'AI_REPORT_NO_APPROVED_MODEL' });
   });
 });
+
+describe('BC-12 climate risk loader', () => {
+  const row = (extra) => ({ hazard_type: 'heat', scenario_kind: 'historical', horizon_start: '1995-01-01', horizon_end: '2024-12-31', source_kind: 'ERA5_LAND',
+    exposure_rating: 5, vulnerability_rating: 4, priority_band: 'high', metric_value: '62', screening_status: 'needs_specialist_review', ...extra });
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    climate_risk_assessments: [row({ facility_reference: 'CS-01', name: 'Nhà máy', country_code: 'VN', precision_meters: 50, location_basis: 'surveyed', business_dependency_percent: '70' }),
+      row({ facility_reference: 'CS-01', name: 'Nhà máy', hazard_type: 'drought', priority_band: 'low', business_dependency_percent: '65' })],
+    industrial_supplier_climate_assessments: [row({ supplier_reference: 'NCC-01', supplier_name: 'Dệt', site_reference: 'S1', site_name: 'Nam Định', country_code: 'VN',
+      precision_meters: 200, location_basis: 'supplier_declared', dependency: '60' })],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('facility and supplier-site assessments of the chosen scenario kind, latest per location and hazard, grouped by location', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-12', COMPANY_ID, { scenarioKind: 'projection', subjects: 'all' });
+    expect(result.ok).toBe(true);
+    expect(result.source.locations.map((l) => [l.kind, l.reference, l.name, l.dependencyPct, l.assessments.length])).toEqual([
+      ['facility', 'CS-01', 'Nhà máy', 70, 2], ['supplier', 'NCC-01', 'Dệt — Nam Định', 60, 1]]);
+    expect(result.source.locations[0].assessments[0]).toMatchObject({ hazard_type: 'heat', metric_value: 62, exposure_rating: 5 });
+    for (const sqlName of ['climate_risk_assessments', 'industrial_supplier_climate_assessments']) {
+      const call = db.calls.find((c) => new RegExp(`FROM ${sqlName}`).test(c.sql));
+      expect(call.sql).toMatch(/DISTINCT ON/);
+      expect(call.params).toEqual([COMPANY_ID, 'projection']);
+    }
+    for (const c of db.calls) {
+      expect(c.params[0]).toBe(COMPANY_ID);
+      expect(c.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('subjects filter skips the other query; nothing assessed blocks', async () => {
+    const db = fakeDb(tables());
+    await loadSource(db, 'BC-12', COMPANY_ID, { scenarioKind: 'historical', subjects: 'facilities' });
+    expect(db.calls.some((c) => /industrial_supplier_climate_assessments/.test(c.sql))).toBe(false);
+    expect(await loadSource(fakeDb({ companies: [{ name: 'ACME' }], climate_risk_assessments: [], industrial_supplier_climate_assessments: [] }), 'BC-12', COMPANY_ID,
+      { scenarioKind: 'historical', subjects: 'all' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_CLIMATE_ASSESSMENT' });
+  });
+});

@@ -17,6 +17,7 @@ describe('common snapshot shape', () => {
     ['BC-10', { recipient: 'buyer' }],
     ['BC-08', { cnCode: '72085100' }],
     ['BC-11', {}],
+    ['BC-12', { scenarioKind: 'historical', subjects: 'all' }],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s snapshot has kpis, ≤7 sheets ending with method sheet, refs on rows', (code, params) => {

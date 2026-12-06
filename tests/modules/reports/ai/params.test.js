@@ -70,3 +70,12 @@ describe('normalizeParams — BC-11', () => {
     expect(normalizeParams('BC-11', { period: '11/2026' })).toEqual({ error: 'Kỳ không hợp lệ (YYYY hoặc YYYY-Qn).' });
   });
 });
+
+describe('normalizeParams — BC-12', () => {
+  test('scenario kind and subjects default to observed history and all locations', () => {
+    expect(normalizeParams('BC-12', {})).toEqual({ value: { scenarioKind: 'historical', subjects: 'all' } });
+    expect(normalizeParams('BC-12', { scenarioKind: 'projection', subjects: 'suppliers' })).toEqual({ value: { scenarioKind: 'projection', subjects: 'suppliers' } });
+    expect(normalizeParams('BC-12', { scenarioKind: 'ssp585' })).toEqual({ error: 'Loại kịch bản không hợp lệ.' });
+    expect(normalizeParams('BC-12', { subjects: 'x' })).toEqual({ error: 'Phạm vi địa điểm không hợp lệ.' });
+  });
+});

@@ -682,6 +682,22 @@ function specialBlock(l, snapshot) {
       { key: 'dependencyPct', label: '% sản xuất phụ thuộc', width: 1.4, align: 'right', format: (v) => fmt(v, 1) },
       { key: 'singleSource', label: 'Nguồn duy nhất', width: 1.1 }, { key: 'hazards', label: 'Hiểm họa khí hậu', width: 1.8 }
     ], sp.ranking || []);
+  } else if (code === 'BC-12') {
+    l.pageTitle('Bảng nhiệt địa điểm × hiểm họa');
+    l.para('Sàng lọc ban đầu — cần chuyên gia rà soát. Ô "—" là hiểm họa chưa được đánh giá tại địa điểm đó.', { color: C.muted, size: 9 });
+    l.doc.y += 4;
+    const bandColor = (v) => (v === 'Cao' ? STATUS.risk.color : (v === 'Trung bình' ? STATUS.watch.color : (v === 'Thấp' ? STATUS.ok.color : C.muted)));
+    l.table([
+      { key: 'location', label: 'Địa điểm', width: 3.0, bold: true }, { key: 'kind', label: 'Loại', width: 1.3 },
+      { key: 'heat', label: 'Nắng nóng', width: 1.3, bold: true, color: bandColor }, { key: 'drought', label: 'Hạn hán', width: 1.3, bold: true, color: bandColor },
+      { key: 'extreme_rainfall', label: 'Mưa cực đoan', width: 1.4, bold: true, color: bandColor }
+    ], sp.heatmap || []);
+    l.h2('Danh sách ưu tiên');
+    l.table([
+      { key: 'rank', label: '#', width: 0.5, align: 'right' }, { key: 'location', label: 'Địa điểm', width: 3.0, bold: true },
+      { key: 'hazard', label: 'Hiểm họa nặng nhất', width: 1.5 }, { key: 'band', label: 'Mức', width: 1.1, bold: true, color: bandColor },
+      { key: 'score', label: 'Phơi nhiễm × tổn thương', width: 1.4, align: 'right' }, { key: 'dependencyPct', label: '% sản xuất phụ thuộc', width: 1.3, align: 'right', format: (v) => fmt(v, 1) }
+    ], sp.priority || []);
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

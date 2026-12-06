@@ -40,7 +40,7 @@ describe('AI reports routes', () => {
     const res = await ctx.call('/definitions');
     const json = await res.json();
     expect(res.status).toBe(200);
-    expect(json.data.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-13', 'BC-14']);
+    expect(json.data.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14']);
     expect(json.data[0].questions.length).toBe(7);
     expect(json.data[0].params[0].key).toBe('period');
   });

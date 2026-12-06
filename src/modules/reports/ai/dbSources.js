@@ -814,7 +814,75 @@ async function loadBc11(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-08': loadBc08, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-11': loadBc11, 'BC-13': loadBc13, 'BC-14': loadBc14 };
+const CLIMATE_GAP_PATTERN = /khí hậu|climate|hiểm họa|hazard|ngập|nắng nóng|hạn hán|địa điểm|tọa độ/i;
+const CLIMATE_COLUMNS = `a.hazard_type, a.scenario_kind, a.scenario_reference, a.scenario_name, a.horizon_start, a.horizon_end, a.source_kind, a.dataset_identifier, a.dataset_version,
+        a.spatial_resolution, a.temporal_resolution, a.model_name, a.hazard_metric, a.metric_value, a.metric_unit, a.uncertainty_notes, a.exposure_rating, a.vulnerability_rating,
+        a.priority_band, a.rating_rationale, a.screening_status`;
+
+function climateAssessment(r) {
+  return {
+    hazard_type: r.hazard_type, scenario_kind: r.scenario_kind, scenario_reference: r.scenario_reference, scenario_name: r.scenario_name,
+    horizon_start: isoDate(r.horizon_start), horizon_end: isoDate(r.horizon_end), source_kind: r.source_kind, dataset_identifier: r.dataset_identifier,
+    dataset_version: r.dataset_version, spatial_resolution: r.spatial_resolution, temporal_resolution: r.temporal_resolution, model_name: r.model_name,
+    hazard_metric: r.hazard_metric, metric_value: toNumber(r.metric_value), metric_unit: r.metric_unit, uncertainty_notes: r.uncertainty_notes,
+    exposure_rating: Number(r.exposure_rating), vulnerability_rating: Number(r.vulnerability_rating), priority_band: r.priority_band,
+    rating_rationale: r.rating_rationale, screening_status: r.screening_status
+  };
+}
+
+async function loadBc12(db, companyId, params) {
+  const scenarioKind = params.scenarioKind || 'historical';
+  const subjects = params.subjects || 'all';
+  const empty = { rows: [] };
+  const [company, facilityRes, supplierRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    subjects === 'suppliers' ? empty : db.query(`SELECT DISTINCT ON (f.facility_reference, a.hazard_type) f.facility_reference, f.name, f.country_code,
+        l.precision_meters, l.location_basis, a.business_dependency_percent, ${CLIMATE_COLUMNS}
+      FROM climate_risk_assessments a
+      JOIN industrial_facility_revisions f ON f.id = a.facility_revision_id AND f.company_id = a.company_id
+      LEFT JOIN climate_risk_location_revisions l ON l.id = a.location_revision_id AND l.company_id = a.company_id
+      WHERE a.company_id = $1 AND a.scenario_kind = $2
+      ORDER BY f.facility_reference, a.hazard_type, a.created_at DESC`, [companyId, scenarioKind]),
+    subjects === 'facilities' ? empty : db.query(`SELECT DISTINCT ON (sr.supplier_reference, ss.site_reference, a.hazard_type) sr.supplier_reference,
+        COALESCE(NULLIF(TRIM(sr.trading_name), ''), sr.legal_name) AS supplier_name, ss.site_reference, ss.site_name, ss.country_code, ss.precision_meters, ss.location_basis,
+        (SELECT max(rel.production_dependency_percent) FROM industrial_supplier_relationship_revisions rel
+          WHERE rel.company_id = a.company_id AND rel.supplier_revision_id = a.supplier_revision_id) AS dependency,
+        ${CLIMATE_COLUMNS}
+      FROM industrial_supplier_climate_assessments a
+      JOIN industrial_supplier_revisions sr ON sr.id = a.supplier_revision_id AND sr.company_id = a.company_id
+      JOIN industrial_supplier_site_revisions ss ON ss.id = a.site_revision_id AND ss.company_id = a.company_id
+      WHERE a.company_id = $1 AND a.scenario_kind = $2
+      ORDER BY sr.supplier_reference, ss.site_reference, a.hazard_type, a.created_at DESC`, [companyId, scenarioKind]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const locations = new Map();
+  const add = (key, base, r, dependency) => {
+    const loc = locations.get(key) || { ...base, dependencyPct: null, assessments: [] };
+    const dep = toNumber(dependency);
+    if (dep !== null && (loc.dependencyPct === null || dep > loc.dependencyPct)) loc.dependencyPct = dep;
+    loc.assessments.push(climateAssessment(r));
+    locations.set(key, loc);
+  };
+  for (const r of facilityRes.rows) {
+    add(`f:${r.facility_reference}`, { kind: 'facility', reference: r.facility_reference, name: r.name, country_code: r.country_code,
+      precision_meters: r.precision_meters === null || r.precision_meters === undefined ? null : Number(r.precision_meters), location_basis: r.location_basis || null }, r, r.business_dependency_percent);
+  }
+  for (const r of supplierRes.rows) {
+    add(`s:${r.supplier_reference}:${r.site_reference}`, { kind: 'supplier', reference: r.supplier_reference, name: `${r.supplier_name} — ${r.site_name}`, country_code: r.country_code,
+      precision_meters: r.precision_meters === null || r.precision_meters === undefined ? null : Number(r.precision_meters), location_basis: r.location_basis || null }, r, r.dependency);
+  }
+  return {
+    company,
+    asOf: new Date().toISOString().slice(0, 10),
+    scenarioKind,
+    locations: [...locations.values()],
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && CLIMATE_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-08': loadBc08, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-11': loadBc11, 'BC-12': loadBc12, 'BC-13': loadBc13, 'BC-14': loadBc14 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

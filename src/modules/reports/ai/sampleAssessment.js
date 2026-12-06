@@ -543,7 +543,31 @@ function bc11(pack) {
   return [q1, q2, q3, q4, actionAnswer('BC11-Q5', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-11': bc11, 'BC-13': bc13, 'BC-14': bc14 };
+function bc12(pack) {
+  const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const prio = table(pack, 'UUTIEN');
+  const top = prio[0];
+  const high = kpi(pack, 'KPI-01');
+  const q1 = answer('BC12-Q1',
+    `${top.location} rủi ro cao nhất, với ${lower(top.hazard)} (phơi nhiễm × tổn thương ${top.score}); có ${high.value} địa điểm ở mức cao.`,
+    [{ text: `${high.value} địa điểm rủi ro mức cao`, ref: 'KPI-01' }, ...prio.slice(0, 2).map((r) => ({ text: `${r.location}: ${lower(r.hazard)}, mức ${lower(r.band)}`, ref: r.ref }))],
+    [], top.band === 'Cao' ? 'risk' : 'watch', 'low');
+  const sources = table(pack, 'NGUON');
+  const q2 = answer('BC12-Q2',
+    `Sàng lọc ban đầu từ ${sources[0].source}, ô lưới thô, chưa có chuyên gia rà soát.`,
+    sources.slice(0, 2).map((r) => ({ text: `${r.dataset}, độ phân giải ${r.spatial}`, ref: r.ref })),
+    ['Nhờ chuyên gia khí hậu rà soát các địa điểm mức cao'], 'watch', 'low');
+  const critical = prio.filter((r) => r.band === 'Cao' && (r.dependencyPct || 0) >= 50);
+  const q3 = answer('BC12-Q3',
+    critical.length ? `${kpi(pack, 'KPI-04').value} địa điểm vừa rủi ro cao vừa quan trọng, đứng đầu là ${critical[0].location} (${fmt(critical[0].dependencyPct, 1)}% sản xuất).`
+      : 'Chưa có địa điểm nào vừa rủi ro cao vừa có mức phụ thuộc lớn.',
+    critical.length ? critical.slice(0, 3).map((r) => ({ text: `${r.location}: ${lower(r.hazard)}, ${fmt(r.dependencyPct, 1)}% sản xuất phụ thuộc`, ref: r.ref }))
+      : [{ text: 'Không có địa điểm rủi ro cao và phụ thuộc lớn', ref: 'KPI-04' }],
+    [], critical.length ? 'risk' : 'ok', 'low');
+  return [q1, q2, q3, actionAnswer('BC12-Q4', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-11': bc11, 'BC-12': bc12, 'BC-13': bc13, 'BC-14': bc14 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

@@ -80,6 +80,13 @@ function normalizeParams(code, raw = {}) {
       const supplierGroup = String(p.supplierGroup || '').trim().slice(0, 120);
       return { value: { ...(period ? { period } : {}), ...(modelReference ? { modelReference } : {}), ...(supplierGroup ? { supplierGroup } : {}) } };
     }
+    case 'BC-12': {
+      const scenarioKind = String(p.scenarioKind || 'historical').trim();
+      const subjects = String(p.subjects || 'all').trim();
+      if (!['historical', 'projection'].includes(scenarioKind)) return { error: 'Loại kịch bản không hợp lệ.' };
+      if (!['all', 'facilities', 'suppliers'].includes(subjects)) return { error: 'Phạm vi địa điểm không hợp lệ.' };
+      return { value: { scenarioKind, subjects } };
+    }
     case 'BC-13': {
       const shipmentReference = String(p.shipmentReference || '').trim().slice(0, 120);
       return { value: shipmentReference ? { shipmentReference } : {} };

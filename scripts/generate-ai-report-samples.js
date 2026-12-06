@@ -21,6 +21,7 @@ const PARAMS = {
   'BC-10': { recipient: 'buyer' },
   'BC-08': { cnCode: '72085100' },
   'BC-11': {},
+  'BC-12': { scenarioKind: 'historical', subjects: 'all' },
   'BC-13': {},
   'BC-14': { market: 'EU' }
 };
