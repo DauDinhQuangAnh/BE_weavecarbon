@@ -76,6 +76,8 @@ describe('BC-11 Nhà cung cấp & mức độ trọng yếu', () => {
   test('supplier group filter', () => {
     const fabric = buildSnapshot('BC-11', getSampleSource('BC-11', {}), { supplierGroup: 'Vải' });
     expect(sheet(fabric, 'NCC').rows.map((r) => r.supplier)).toEqual(['Dệt Nam Phong']);
+    expect(sheet(fabric, 'YEUCAU').rows.map((r) => r.supplier)).toEqual(['Dệt Nam Phong']);
+    expect(kpi(fabric, 'KPI-05').value).toBe(0);
     expect(fabric.meta.subjectLabel).toBe('Mô hình MH-TRONGYEU (bản 2) · nhóm Vải');
     expect(checkGate('BC-11', getSampleSource('BC-11', {}), { supplierGroup: 'Hóa chất' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_SUPPLIER_SCORE' });
   });

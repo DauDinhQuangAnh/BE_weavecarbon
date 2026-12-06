@@ -75,7 +75,9 @@ function build(source, params) {
 
   // ── Yêu cầu dữ liệu ──
   const asOf = String(source.asOf || '').slice(0, 10);
-  const requests = (source.requests || []).map((r) => {
+  // Chỉ yêu cầu của các nhà cung cấp trong phạm vi (nhóm) đã chọn.
+  const inScope = new Set(suppliers.map((s) => String(s.name).trim().toLowerCase()));
+  const requests = (source.requests || []).filter((r) => inScope.has(String(r.supplier_name || '').trim().toLowerCase())).map((r) => {
     const overdue = r.status !== 'received' && r.deadline && asOf && String(r.deadline).slice(0, 10) < asOf;
     return { ...r, effectiveStatus: overdue && r.status !== 'draft' ? 'overdue' : r.status };
   }).sort((a, b) => REQUEST_ORDER.indexOf(a.effectiveStatus) - REQUEST_ORDER.indexOf(b.effectiveStatus));
