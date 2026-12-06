@@ -266,6 +266,30 @@ const DEFINITIONS = [
       'Độ phủ chứng từ theo quy tắc của gói: mỗi mục tính cần chứng từ hoạt động và chứng từ hệ số có ghi kỳ và gắn đúng mục.'
     ],
     references: ['ISO 14067:2018', 'ISO 14064-3:2019 (xác minh)', 'GHG Protocol Product Standard']
+  },
+  {
+    code: 'BC-13',
+    wave: 3,
+    title: 'Bộ hồ sơ lô hàng xuất khẩu',
+    shortTitle: 'Hồ sơ lô hàng',
+    purpose: 'Rà soát một lần cho cả bộ chứng từ của lô hàng: đủ chưa, các chứng từ có khớp nhau không, còn thiếu gì trước khi giao cho broker hoặc nhà nhập khẩu.',
+    audience: 'Xuất nhập khẩu — mỗi lô hàng, trước khi giao hồ sơ.',
+    subject: 'shipment',
+    params: [{ key: 'shipmentReference', label: 'Mã lô hàng', type: 'text', required: false, help: 'Để trống = lô hàng mới nhất có hồ sơ xuất khẩu.' }],
+    questions: questions('BC13', [
+      { text: 'Tóm lại, bộ hồ sơ của lô hàng này đã đủ chứng từ chưa?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Các chứng từ có khớp nhau không (số kiện, trọng lượng, giá trị, mã HS)?', basis: 'Sheet Đối chiếu chéo' },
+      { text: 'Còn trường thông tin bắt buộc nào bị thiếu?', basis: 'Sheet Trường còn thiếu (trường bắt buộc)' },
+      { text: 'Chứng từ nào vẫn đang ở dạng nháp hoặc chưa duyệt?', basis: 'Sheet Danh mục chứng từ' },
+      { text: 'Cần làm gì trước khi giao hồ sơ cho broker / nhà nhập khẩu?', basis: 'Tổng hợp các câu trước + khoảng trống' }
+    ]),
+    never: [...COMMON_NEVER, 'Nói chứng từ "hợp lệ để thông quan" hay sẽ được hải quan chấp nhận', 'Ngụ ý WeaveCarbon nộp trực tiếp cho hải quan'],
+    scopeNotes: [
+      'Các chứng từ giữ nguyên định dạng, quy trình duyệt và mã kiểm tra hiện có; báo cáo này chỉ rà soát bản mới nhất của từng loại.',
+      'Đối chiếu chéo dùng dữ liệu lô hàng hiện tại: trọng lượng cho phép lệch 0,5 %, giá trị lệch 0,1 %, số kiện phải bằng nhau.',
+      'WeaveCarbon chuẩn bị dữ liệu để bàn giao cho broker / nhà nhập khẩu, không nộp trực tiếp cho cơ quan hải quan.'
+    ],
+    references: ['Incoterms 2020', 'Hệ thống VNACCS/VCIS (dữ liệu bàn giao)', 'EU Union Customs Code — ICS2', 'Hiệp định EVFTA — quy tắc xuất xứ']
   }
 ].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', wave: 1, ...definition }));
 

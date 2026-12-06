@@ -607,6 +607,23 @@ function specialBlock(l, snapshot) {
       { key: 'late', label: 'Tiến độ', width: 1.1, bold: true, color: (v) => (v ? STATUS.risk.color : C.body) }
     ], sp.initiatives || []);
     l.para('Đơn vị: tCO₂e.', { color: C.muted, size: 9 });
+  } else if (code === 'BC-13') {
+    l.pageTitle('Đối chiếu chéo chứng từ');
+    const dash = (v) => (v === null || v === undefined ? '—' : fmt(v, 0));
+    const light = (v) => (v === 'Khớp' ? STATUS.ok.color : (v === 'Lệch' ? STATUS.risk.color : STATUS.watch.color));
+    l.table([
+      { key: 'indicator', label: 'Chỉ tiêu', width: 2.2 }, { key: 'a', label: 'Dòng hàng / hóa đơn', width: 1.6, align: 'right', format: dash },
+      { key: 'b', label: 'Phiếu đóng gói / trị giá HQ', width: 1.8, align: 'right', format: dash }, { key: 'c', label: 'Vận đơn', width: 1.2, align: 'right', format: dash },
+      { key: 'status', label: 'Kết quả', width: 1.4, bold: true, color: light }
+    ], sp.checks || []);
+    const notes = (sp.checks || []).filter((r) => r.note);
+    for (const r of notes) l.bullet(`${r.indicator}: ${r.note}`);
+    l.h2('Danh mục chứng từ');
+    l.table([
+      { key: 'document', label: 'Chứng từ', width: 3.2 }, { key: 'required', label: 'Yêu cầu', width: 1.1 },
+      { key: 'status', label: 'Trạng thái', width: 1.9, bold: true, color: (v) => (v === 'Đã phát hành' || v === 'Đã nhận' ? STATUS.ok.color : (v === 'Chưa tạo' || v === 'Chưa có' ? STATUS.risk.color : STATUS.watch.color)) },
+      { key: 'review', label: 'Duyệt gần nhất', width: 1.4 }
+    ], sp.documents || []);
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

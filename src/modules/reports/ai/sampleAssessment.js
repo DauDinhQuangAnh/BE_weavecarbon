@@ -413,7 +413,40 @@ function bc07(pack) {
   return [q1, q2, q3, q4, actionAnswer('BC07-Q5', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10 };
+function bc13(pack) {
+  const ready = kpi(pack, 'KPI-01');
+  const docs = table(pack, 'DANHMUC');
+  const checks = table(pack, 'DOICHIEU');
+  const fields = table(pack, 'TRUONG');
+  const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const missingDocs = docs.filter((d) => d.required === 'Cần có' && (d.status === 'Chưa tạo' || d.status === 'Chưa có'));
+  const q1 = answer('BC13-Q1',
+    missingDocs.length ? `Bộ hồ sơ chưa đủ: mới có ${fmt(ready.value, 0)} chứng từ cần có đã sẵn sàng, còn thiếu ${lower(missingDocs[0].document)}.`
+      : `Đã có đủ chứng từ cần có; ${fmt(ready.value, 0)} chứng từ đã sẵn sàng.`,
+    [{ text: `${fmt(ready.value, 0)} chứng từ cần có đã sẵn sàng`, ref: 'KPI-01' }, ...missingDocs.slice(0, 2).map((d) => ({ text: `${d.document}: ${d.status}`, ref: d.ref }))],
+    [], ready.status, 'medium');
+  const diffs = checks.filter((c) => c.status === 'Lệch');
+  const hsRow = checks.find((c) => c.indicator === 'Mã HS');
+  const value = (v) => (v === null || v === undefined ? '—' : fmt(v, 0));
+  const q2 = answer('BC13-Q2',
+    `${diffs.length ? `${diffs.map((c) => lower(c.indicator.replace(/ \(.*\)$/, ''))).join(', ')} đang lệch giữa các chứng từ` : 'Số kiện, trọng lượng và giá trị khớp nhau'}${hsRow && hsRow.status !== 'Khớp' ? '; mã HS còn dòng chưa xác nhận' : ''}.`,
+    [...diffs.map((c) => ({ text: `${c.indicator}: phiếu đóng gói ${value(c.b)}, vận đơn ${value(c.c)}`, ref: c.ref })),
+      ...(hsRow && hsRow.status !== 'Khớp' ? [{ text: hsRow.note, ref: hsRow.ref }] : []),
+      ...(!diffs.length ? checks.filter((c) => c.status === 'Khớp').slice(0, 1).map((c) => ({ text: `${c.indicator}: khớp`, ref: c.ref })) : [])],
+    diffs.length ? ['Đối chiếu lại số kiện trên phiếu đóng gói và vận đơn'] : [], diffs.length ? 'risk' : (hsRow?.status === 'Khớp' ? 'ok' : 'watch'), 'medium');
+  const q3 = answer('BC13-Q3',
+    fields.length ? `Còn ${fields.length} trường bắt buộc thiếu, gồm ${fields.slice(0, 2).map((f) => lower(f.field)).join(' và ')}.` : 'Không còn trường bắt buộc nào bị thiếu.',
+    fields.length ? fields.slice(0, 3).map((f) => ({ text: `${f.document}: ${f.field}`, ref: f.ref })) : [{ text: 'Không thiếu trường bắt buộc', ref: 'KPI-03' }],
+    [], fields.length ? 'risk' : 'ok', 'high');
+  const pending = docs.filter((d) => ['Nháp', 'Sẵn sàng, chưa phát hành', 'Bị chặn', 'Lỗi tạo file'].includes(d.status) || ['Yêu cầu sửa', 'Từ chối'].includes(d.review));
+  const q4 = answer('BC13-Q4',
+    pending.length ? `${pending.map((d) => d.document.replace(/ \(R\d+\)$/, '')).join(' và ')} chưa phát hành hoặc chưa được duyệt.` : 'Không còn chứng từ nháp hay chưa duyệt.',
+    pending.length ? pending.slice(0, 3).map((d) => ({ text: `${d.document}: ${d.status}${d.review ? `, ${lower(d.review)}` : ''}`, ref: d.ref })) : [{ text: 'Mọi chứng từ đã duyệt', ref: 'KPI-04' }],
+    [], pending.length ? 'watch' : 'ok', 'high');
+  return [q1, q2, q3, q4, actionAnswer('BC13-Q5', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

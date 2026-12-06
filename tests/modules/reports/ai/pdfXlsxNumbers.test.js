@@ -18,7 +18,8 @@ const PARAMS = {
   'BC-06': { reportingYear: 2026 },
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
-  'BC-10': { recipient: 'buyer' }
+  'BC-10': { recipient: 'buyer' },
+  'BC-13': {}
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
 

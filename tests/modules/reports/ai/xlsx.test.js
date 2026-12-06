@@ -23,7 +23,8 @@ describe('buildWorkbook', () => {
     ['BC-06', { reportingYear: 2026 }],
     ['BC-07', {}],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
-    ['BC-10', { recipient: 'buyer' }]
+    ['BC-10', { recipient: 'buyer' }],
+    ['BC-13', {}]
   ])('%s: Tổng quan first, method sheet last, at most 8 sheets', async (code, params) => {
     const { wb, snapshot, buffer } = await workbookFor(code, params);
     expect(Buffer.isBuffer(buffer)).toBe(true);
@@ -79,7 +80,8 @@ describe('buildWorkbook', () => {
 
   test.each([
     ['BC-03', { reportingYear: 2025 }],
-    ['BC-10', { recipient: 'buyer' }]
+    ['BC-10', { recipient: 'buyer' }],
+    ['BC-13', {}]
   ])('%s: Tổng quan carries the data-quality figures printed in the PDF (QUALITY)', async (code, params) => {
     const { wb, snapshot } = await workbookFor(code, params);
     const ws = wb.getWorksheet('Tổng quan');

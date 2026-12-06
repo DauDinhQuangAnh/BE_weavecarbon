@@ -353,3 +353,42 @@ describe('BC-06 allowance loader', () => {
     expect(await loadSource(db, 'BC-06', COMPANY_ID, { reportingYear: 2026 })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_ALLOWANCE' });
   });
 });
+
+describe('BC-13 export dossier loader', () => {
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    shipments: [{ id: 'sh-1', reference_number: 'LH-1', created_at: '2026-10-01T00:00:00Z' }],
+    shipment_export_profiles: [{ target_market: 'EU', invoice_number: 'INV-1', customs_value_amount: '100', updated_at: '2026-10-28T00:00:00Z' }],
+    shipment_export_lines: [{ line_number: 1, sku: 'A', hs_code: '610910', hs_code_confirmed: true, quantity: '10', unit_price: '10', net_weight_kg: '5', gross_weight_kg: '6', updated_at: '2026-10-30T00:00:00Z' }],
+    shipment_packages: [{ count: '2', net_kg: '5', gross_kg: '6' }],
+    shipment_carrier_documents: [{ document_type: 'bill_of_lading', document_number: 'BL-1', status: 'received', package_count: 2, gross_weight_kg: '6' }],
+    export_requirement_results: [{ document_type: 'commercial_invoice', requirement_code: 'importer_eori', status: 'missing', field_path: 'profile.importerEori' }],
+    export_documents: [{ document_type: 'commercial_invoice', version: 1, status: 'issued', payload_hs_codes: ['610910'], latest_review: { decision: 'approved' } }],
+    vn_customs_external_events: [{ event_type: 'broker_received', source_type: 'broker' }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('latest shipment with an export profile; packages excluding pallets; latest document of each type; latest requirement results — scoped to the company', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-13', COMPANY_ID, {});
+    expect(result.ok).toBe(true);
+    expect(result.source.shipment.reference_number).toBe('LH-1');
+    expect(result.source.packageSummary).toEqual({ count: 2, netKg: 5, grossKg: 6 });
+    expect(result.source.lines[0]).toMatchObject({ quantity: 10, unit_price: 10, gross_weight_kg: 6 });
+    expect(result.source.profile.updated_at).toBe('2026-10-30T00:00:00Z');
+    expect(db.calls.find((c) => /FROM shipments/.test(c.sql)).sql).toMatch(/JOIN shipment_export_profiles/);
+    expect(db.calls.find((c) => /FROM shipment_packages/.test(c.sql)).sql).toMatch(/pallet/);
+    expect(db.calls.find((c) => /FROM export_documents/.test(c.sql)).sql).toMatch(/DISTINCT ON \(d\.document_type\)/);
+    for (const call of db.calls) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('blocked without a shipment / export profile', async () => {
+    expect(await loadSource(fakeDb({ companies: [{ name: 'ACME' }], shipments: [] }), 'BC-13', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_SHIPMENT' });
+    const db = fakeDb({ companies: [{ name: 'ACME' }], shipments: [{ id: 'sh-1' }], shipment_export_profiles: [] });
+    expect(await loadSource(db, 'BC-13', COMPANY_ID, { shipmentReference: 'LH-1' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_EXPORT_PROFILE' });
+  });
+});

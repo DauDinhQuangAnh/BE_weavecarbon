@@ -553,7 +553,70 @@ async function loadBc06(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10 };
+const EXPORT_GAP_PATTERN = /xuất khẩu|hải quan|export|customs|chứng từ lô|vận đơn|hóa đơn thương mại|packing/i;
+
+async function loadBc13(db, companyId, params) {
+  const [company, shipmentRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    params.shipmentReference
+      ? db.query('SELECT id, reference_number, destination_country, created_at FROM shipments WHERE company_id = $1 AND reference_number = $2 LIMIT 1', [companyId, String(params.shipmentReference)])
+      : db.query(`SELECT s.id, s.reference_number, s.destination_country, s.created_at FROM shipments s
+          JOIN shipment_export_profiles p ON p.shipment_id = s.id AND p.company_id = s.company_id
+          WHERE s.company_id = $1 ORDER BY s.created_at DESC LIMIT 1`, [companyId]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const shipment = shipmentRes.rows[0] || null;
+  if (!shipment) return { company, shipment: null };
+  const args = [companyId, shipment.id];
+  const [profileRes, linesRes, packagesRes, carrierRes, docsRes, reqRes, eventsRes] = await Promise.all([
+    db.query(`SELECT target_market, invoice_number, invoice_date, incoterm_code, currency, customs_value_amount, freight_amount, insurance_amount,
+        discount_amount, surcharge_amount, preferential_origin_claim, bill_of_lading_no, updated_at
+      FROM shipment_export_profiles WHERE company_id = $1 AND shipment_id = $2`, args),
+    db.query(`SELECT line_number, sku, goods_description, hs_code, hs_code_confirmed, quantity, unit_price, net_weight_kg, gross_weight_kg, updated_at
+      FROM shipment_export_lines WHERE company_id = $1 AND shipment_id = $2 ORDER BY line_number`, args),
+    // Cùng quy tắc với dịch vụ xuất khẩu: bỏ pallet; trọng lượng × số lượng trừ khi ghi theo tổng nhóm.
+    db.query(`SELECT SUM(COALESCE(quantity, 0)) AS count,
+        SUM(net_weight_kg * CASE WHEN weight_measurement_basis = 'group_total' THEN 1 ELSE COALESCE(quantity, 1) END) AS net_kg,
+        SUM(gross_weight_kg * CASE WHEN weight_measurement_basis = 'group_total' THEN 1 ELSE COALESCE(quantity, 1) END) AS gross_kg
+      FROM shipment_packages WHERE company_id = $1 AND shipment_id = $2 AND lower(COALESCE(package_type, '')) <> 'pallet'`, args),
+    db.query(`SELECT document_type, document_number, status, package_count, gross_weight_kg, issue_date
+      FROM shipment_carrier_documents WHERE company_id = $1 AND shipment_id = $2 ORDER BY version DESC`, args),
+    db.query(`SELECT DISTINCT ON (d.document_type) d.document_type, d.version, d.status, d.created_at, d.issued_at,
+        (SELECT array_agg(DISTINCT l->>'hsCode') FROM jsonb_array_elements(COALESCE(d.payload->'lines', '[]'::jsonb)) l) AS payload_hs_codes,
+        (SELECT json_build_object('decision', r.decision, 'reviewer_role', r.reviewer_role, 'reviewed_at', r.reviewed_at)
+           FROM export_document_reviews r WHERE r.export_document_id = d.id AND r.company_id = d.company_id ORDER BY r.reviewed_at DESC LIMIT 1) AS latest_review
+      FROM export_documents d WHERE d.company_id = $1 AND d.shipment_id = $2 ORDER BY d.document_type, d.version DESC`, args),
+    db.query(`SELECT * FROM (SELECT DISTINCT ON (document_type, requirement_code) document_type, requirement_code, status, field_path, message
+        FROM export_requirement_results WHERE company_id = $1 AND shipment_id = $2 ORDER BY document_type, requirement_code, evaluated_at DESC) latest
+      WHERE status IN ('missing', 'invalid')`, args),
+    db.query(`SELECT event_type, source_type, occurred_at, message_text, external_reference
+      FROM vn_customs_external_events WHERE company_id = $1 AND shipment_id = $2 ORDER BY occurred_at`, args)
+  ]);
+  const profile = profileRes.rows[0] || null;
+  if (!profile) return { company, shipment, profile: null };
+  const n = (v) => toNumber(v);
+  const lines = linesRes.rows.map((l) => ({ ...l, quantity: n(l.quantity), unit_price: n(l.unit_price), net_weight_kg: n(l.net_weight_kg), gross_weight_kg: n(l.gross_weight_kg) }));
+  const stamps = [profile.updated_at, ...lines.map((l) => l.updated_at)].filter(Boolean).map((v) => (v instanceof Date ? v.toISOString() : String(v))).sort();
+  const pk = packagesRes.rows[0] || {};
+  return {
+    company,
+    asOf: new Date().toISOString().slice(0, 10),
+    shipment,
+    profile: { ...profile, customs_value_amount: n(profile.customs_value_amount), freight_amount: n(profile.freight_amount), insurance_amount: n(profile.insurance_amount),
+      discount_amount: n(profile.discount_amount), surcharge_amount: n(profile.surcharge_amount), updated_at: stamps[stamps.length - 1] || null },
+    lines,
+    packageSummary: { count: n(pk.count), netKg: n(pk.net_kg), grossKg: n(pk.gross_kg) },
+    carrierDocuments: carrierRes.rows.map((c) => ({ ...c, package_count: n(c.package_count), gross_weight_kg: n(c.gross_weight_kg) })),
+    documents: docsRes.rows,
+    requirementResults: reqRes.rows,
+    events: eventsRes.rows,
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && EXPORT_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-13': loadBc13 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

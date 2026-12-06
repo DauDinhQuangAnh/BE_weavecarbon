@@ -73,6 +73,10 @@ function normalizeParams(code, raw = {}) {
       const recipient = p.recipient === 'verifier' ? 'verifier' : 'buyer';
       return { value: { ...(productId ? { productId } : {}), recipient } };
     }
+    case 'BC-13': {
+      const shipmentReference = String(p.shipmentReference || '').trim().slice(0, 120);
+      return { value: shipmentReference ? { shipmentReference } : {} };
+    }
     default:
       return { error: 'Loại báo cáo không tồn tại.' };
   }

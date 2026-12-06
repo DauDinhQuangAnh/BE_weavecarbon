@@ -474,7 +474,44 @@ function bc07Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample };
+function bc13Sample() {
+  return {
+    asOf: '2026-12-04',
+    shipment: { id: 'sample-shipment-118', reference_number: 'LH-2026-118', destination_country: 'DE', created_at: '2026-10-15T03:00:00.000Z' },
+    profile: {
+      target_market: 'EU', invoice_number: 'INV-2026-118', invoice_date: '2026-10-20', incoterm_code: 'FOB', currency: 'USD',
+      customs_value_amount: 48600, freight_amount: 0, insurance_amount: 0, discount_amount: 0, surcharge_amount: 0,
+      preferential_origin_claim: false, bill_of_lading_no: 'HLCU-SGN-2611834', updated_at: '2026-10-28T08:00:00.000Z'
+    },
+    lines: [
+      { line_number: 1, sku: 'AT-COT-01', goods_description: 'Áo thun cotton', hs_code: '610910', hs_code_confirmed: true, quantity: 3000, unit_price: 9.5, net_weight_kg: 660, gross_weight_kg: 702 },
+      { line_number: 2, sku: 'QJ-DEN-02', goods_description: 'Quần jean denim', hs_code: '620342', hs_code_confirmed: false, quantity: 1200, unit_price: 16.75, net_weight_kg: 780, gross_weight_kg: 822 }
+    ],
+    packageSummary: { count: 54, netKg: 1440, grossKg: 1522 },
+    carrierDocuments: [{ document_type: 'bill_of_lading', document_number: 'HLCU-SGN-2611834', status: 'received', package_count: 52, gross_weight_kg: 1524, issue_date: '2026-10-27' }],
+    documents: [
+      { document_type: 'commercial_invoice', version: 2, status: 'issued', created_at: '2026-10-20T04:00:00.000Z', issued_at: '2026-10-21T02:00:00.000Z',
+        payload_hs_codes: ['610910', '620342'], latest_review: { decision: 'approved', reviewer_role: 'export_operator', reviewed_at: '2026-10-21T01:00:00.000Z' } },
+      { document_type: 'packing_list', version: 1, status: 'ready', created_at: '2026-10-29T04:00:00.000Z', issued_at: null,
+        payload_hs_codes: ['610910', '620342'], latest_review: { decision: 'changes_requested', reviewer_role: 'warehouse_reviewer', reviewed_at: '2026-10-30T01:00:00.000Z' } },
+      { document_type: 'vn_customs_handoff', version: 1, status: 'draft', created_at: '2026-10-30T04:00:00.000Z', issued_at: null, payload_hs_codes: ['610910', '620342'], latest_review: null },
+      { document_type: 'carbon_annex', version: 1, status: 'issued', created_at: '2026-11-02T04:00:00.000Z', issued_at: '2026-11-02T05:00:00.000Z', payload_hs_codes: ['610910', '620342'], latest_review: null }
+    ],
+    requirementResults: [
+      { document_type: 'commercial_invoice', requirement_code: 'importer_eori', status: 'missing', field_path: 'profile.importerEori', message: 'Importer/declarant EORI for the EU destination is required.' },
+      { document_type: 'packing_list', requirement_code: 'carrier_name', status: 'missing', field_path: 'profile.carrierName', message: 'Carrier/transport company is required.' },
+      { document_type: 'commercial_invoice', requirement_code: 'line_2_hs_code_source', status: 'missing', field_path: 'lines[1].hsCodeSource', message: 'HS/CN source for line 2 is required.' }
+    ],
+    events: [
+      { event_type: 'broker_received', source_type: 'broker', occurred_at: '2026-10-31T02:00:00.000Z', message_text: 'Đã nhận bộ hồ sơ', external_reference: 'BRK-7781' },
+      { event_type: 'broker_rejected', source_type: 'broker', occurred_at: '2026-11-01T03:00:00.000Z', message_text: 'Số kiện trên phiếu đóng gói khác vận đơn', external_reference: 'BRK-7781' }
+    ],
+    dqlRows: [{ subject_type: 'activity', subject_reference: 'Cân kiện hàng LH-2026-118', data_quality_level: 'L4', overall_score: 4.0 }],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-13': bc13Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

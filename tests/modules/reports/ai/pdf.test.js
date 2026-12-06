@@ -16,7 +16,8 @@ const PARAMS = {
   'BC-06': { reportingYear: 2026 },
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
-  'BC-10': { recipient: 'buyer' }
+  'BC-10': { recipient: 'buyer' },
+  'BC-13': {}
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
 
@@ -34,7 +35,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-09', 'BC-10'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-09', 'BC-10', 'BC-13'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -98,6 +99,15 @@ describe('renderPdf', () => {
     expect(text).toContain('Phát thải lũy kế so với hạn ngạch');
     expect(text).toContain('Hạn ngạch chia đều');
     expect(text).toContain('Sáng kiến tính vào vị thế');
+  });
+
+  test('BC-13 special page: cross-check table with match / mismatch lights and the document checklist', async () => {
+    const { text } = await render('BC-13');
+    expect(text).toContain('Đối chiếu chéo chứng từ');
+    expect(text).toContain('Lệch');
+    expect(text).toContain('Danh mục chứng từ');
+    expect(text).toContain('Dữ liệu tờ khai nhập khẩu EU (R05)');
+    expect(text.split('Phạm vi & phương pháp')[0]).not.toMatch(/hợp lệ để thông quan/);
   });
 
   test('BC-07 special page: pathway to target and initiative progress table', async () => {

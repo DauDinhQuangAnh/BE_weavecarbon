@@ -36,3 +36,10 @@ describe('normalizeParams — BC-06', () => {
     expect(normalizeParams('BC-06', { reportingYear: '2026' })).toEqual({ value: { reportingYear: 2026 } });
   });
 });
+
+describe('normalizeParams — BC-13', () => {
+  test('optional shipment reference', () => {
+    expect(normalizeParams('BC-13', {})).toEqual({ value: {} });
+    expect(normalizeParams('BC-13', { shipmentReference: ' LH-1 ' })).toEqual({ value: { shipmentReference: 'LH-1' } });
+  });
+});
