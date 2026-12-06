@@ -19,6 +19,7 @@ describe('buildWorkbook', () => {
     ['BC-02', { reportingYear: 2025 }],
     ['BC-03', { reportingYear: 2025 }],
     ['BC-04', { mode: 'portfolio' }],
+    ['BC-05', { includeTransport: 'yes' }],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
   ])('%s: Tổng quan first, method sheet last, at most 8 sheets', async (code, params) => {
     const { wb, snapshot, buffer } = await workbookFor(code, params);

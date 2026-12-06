@@ -14,6 +14,7 @@ const PARAMS = {
   'BC-02': { reportingYear: 2025 },
   'BC-03': { reportingYear: 2025 },
   'BC-04': { mode: 'single' },
+  'BC-05': { includeTransport: 'yes' },
   'BC-09': { purpose: 'general', asOf: '2026-12-04' }
 };
 const COMPANY = '00000000-0000-4000-8000-000000000001';

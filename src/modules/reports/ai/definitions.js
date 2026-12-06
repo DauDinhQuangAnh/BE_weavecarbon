@@ -132,6 +132,35 @@ const DEFINITIONS = [
     references: ['ISO 14067:2018', 'GHG Protocol Product Standard']
   },
   {
+    code: 'BC-05',
+    title: 'Carbon theo lô hàng',
+    shortTitle: 'Carbon lô hàng',
+    purpose: 'Phát thải gắn với một lô hàng xuất khẩu (sản xuất + vận chuyển), để gửi kèm cho khách hàng hoặc đối chiếu nội bộ.',
+    audience: 'Kinh doanh, xuất nhập khẩu — mỗi khi có lô hàng cần số liệu carbon.',
+    subject: 'shipment',
+    params: [
+      { key: 'shipmentReference', label: 'Mã lô hàng', type: 'text', required: false, help: 'Để trống = lô hàng mới nhất.' },
+      { key: 'includeTransport', label: 'Tính cả vận chuyển', type: 'select', required: true,
+        options: [{ value: 'yes', label: 'Có — sản xuất + vận chuyển' }, { value: 'no', label: 'Không — chỉ phần sản xuất' }] }
+    ],
+    questions: questions('BC05', [
+      { text: 'Tóm lại, lô này phát thải bao nhiêu, tính ra mỗi sản phẩm / mỗi kg là bao nhiêu?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Sản xuất và vận chuyển mỗi phần chiếm bao nhiêu? Chặng nào nặng nhất?', basis: 'Sheet Phân bổ & quy tắc + Các chặng vận chuyển' },
+      { text: 'Phát thải của lô được chia cho từng sản phẩm theo cách nào?', basis: 'Sheet Phân bổ & quy tắc (cách chia, phiên bản PCF)' },
+      { text: 'Lô này cao hay thấp hơn các lô cùng sản phẩm trước đó?', basis: 'So sánh với các lô trước (hệ thống tính sẵn)' },
+      Q_DL,
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Liên hệ lô hàng với CBAM khi hàng không thuộc Phụ lục I (dệt may không thuộc CBAM)',
+      'Gọi đây là dấu chân carbon sản phẩm chính thức theo ISO 14067', 'Coi chặng chưa có số liệu là phát thải bằng 0'],
+    scopeNotes: [
+      'Phần sản xuất = số lượng × phát thải nguyên liệu, sản xuất và bao bì của mỗi sản phẩm theo lần tính PCF mới nhất.',
+      'Phần vận chuyển = tổng các chặng đã ghi cho lô (quãng đường × hệ số × khối lượng); ước tính vận chuyển trong PCF sản phẩm không cộng thêm để tránh tính hai lần.',
+      'Tính mọi chặng đã ghi đến điểm cuối của lô; báo cáo theo lô sản xuất (phân bổ năng lượng theo lô) chưa có trong bản này.'
+    ],
+    references: ['GHG Protocol Product Standard', 'ISO 14083:2023 (phát thải vận tải)', 'GLEC Framework v3']
+  },
+  {
     code: 'BC-09',
     title: 'Chất lượng dữ liệu & khoảng trống',
     shortTitle: 'Chất lượng dữ liệu',

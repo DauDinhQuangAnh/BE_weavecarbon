@@ -269,6 +269,47 @@ function bc04Sample() {
   };
 }
 
+function bc05Sample() {
+  const weightT = 1.44;
+  const leg = (leg_order, transport_mode, origin_location, destination_location, distance_km, emission_factor_used, carrier_name) => ({
+    leg_order, transport_mode, origin_location, destination_location, distance_km, emission_factor_used, carrier_name,
+    co2e: round(distance_km * emission_factor_used * weightT, 4)
+  });
+  const legs = [
+    leg(1, 'road', 'Nhà máy may Bình Dương', 'Cảng Cát Lái', 45, 0.062, 'Vận tải Minh Phát (mẫu)'),
+    leg(2, 'sea', 'Cảng Cát Lái', 'Cảng Rotterdam', 18500, 0.016, 'Hãng tàu mẫu'),
+    leg(3, 'rail', 'Cảng Rotterdam', 'Kho khách hàng Hamburg', 480, 0.022, null)
+  ];
+  const transportKg = round(legs.reduce((t, l) => t + l.co2e, 0), 4);
+  const lines = [
+    { product_id: 'sample-p1', sku: 'AT-COT-01', name: 'Áo thun cotton', quantity: 3000, weight_kg: 660, unit_weight_kg: 0.22,
+      materials_co2e: 3.1, production_co2e: 0.95, packaging_co2e: 0.08, transport_co2e: 0.42, data_confidence_score: 72, snapshot_version: 3, calculated_at: '2026-11-18T02:00:00.000Z' },
+    { product_id: 'sample-p2', sku: 'QJ-DEN-02', name: 'Quần jean denim', quantity: 1200, weight_kg: 780, unit_weight_kg: 0.65,
+      materials_co2e: 6.4, production_co2e: 2.3, packaging_co2e: 0.12, transport_co2e: 0.61, data_confidence_score: 58, snapshot_version: 1, calculated_at: '2026-11-18T02:00:00.000Z' }
+  ].map((l) => ({ ...l, allocated_co2e: round(transportKg * (l.weight_kg / 1440), 4) }));
+  return {
+    shipment: {
+      id: 'sample-shipment-118', reference_number: 'LH-2026-118', origin_country: 'VN', origin_city: 'Bình Dương', destination_country: 'DE', destination_city: 'Hamburg',
+      status: 'delivered', total_weight_kg: 1440, total_distance_km: 19025, total_co2e: transportKg, estimated_arrival: '2026-11-28', actual_arrival: '2026-11-30',
+      created_at: '2026-10-25T03:00:00.000Z'
+    },
+    legs,
+    lines,
+    previousShipments: [
+      { reference_number: 'LH-2026-097', created_at: '2026-10-02T03:00:00.000Z', quantity: 3600, production_kg: 18620, transport_kg: 612.5 },
+      { reference_number: 'LH-2026-081', created_at: '2026-09-05T03:00:00.000Z', quantity: 4000, production_kg: 16520, transport_kg: 380.2 }
+    ],
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'BOM áo thun cotton', data_quality_level: 'L3', overall_score: 3.3 },
+      { subject_type: 'activity', subject_reference: 'BOM quần jean denim', data_quality_level: 'L2', overall_score: 2.5 },
+      { subject_type: 'emission_factor', subject_reference: 'Hệ số vận tải biển (GLEC)', data_quality_level: 'L4', overall_score: 4.0 }
+    ],
+    dataGaps: [
+      { data_group: 'Vận đơn chặng đường biển lô LH-2026-118', current_status: 'missing', risk_level: 'medium', required_action: 'Tải vận đơn (B/L) của hãng tàu cho lô LH-2026-118', deadline: '2026-12-20' }
+    ]
+  };
+}
+
 function bc09Sample() {
   return {
     asOf: '2026-12-04',
@@ -309,7 +350,7 @@ function bc09Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-09': bc09Sample };
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-09': bc09Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

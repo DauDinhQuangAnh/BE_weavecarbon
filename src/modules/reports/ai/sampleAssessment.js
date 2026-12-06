@@ -223,6 +223,37 @@ function bc04(pack) {
   ];
 }
 
+function bc05(pack) {
+  const total = kpi(pack, 'KPI-01');
+  const perUnit = kpi(pack, 'KPI-02');
+  const perKg = kpi(pack, 'KPI-03');
+  const production = kpi(pack, 'KPI-04');
+  const transport = kpi(pack, 'KPI-05');
+  const legs = table(pack, 'VANCHUYEN').filter((l) => l.co2eKg !== null && l.co2eKg !== undefined);
+  const heaviest = legs.reduce((a, b) => (!a || b.co2eKg > a.co2eKg ? b : a), null);
+  const allocation = table(pack, 'PHANBO').find((r) => r.item === 'Cách chia vận chuyển');
+
+  const q1 = answer('BC05-Q1',
+    `Lô này phát thải ${fmt(total.value)} tCO₂e, tức ${fmt(perUnit.value)} kgCO₂e mỗi sản phẩm${perKg.value === null || perKg.value === undefined ? '' : ` và ${fmt(perKg.value)} kgCO₂e mỗi kg hàng`}.`,
+    [{ text: `Tổng ${fmt(total.value)} tCO₂e`, ref: 'KPI-01' }, { text: `${fmt(perUnit.value)} kgCO₂e/sản phẩm`, ref: 'KPI-02' }], [], 'ok', 'medium');
+  const q2 = !heaviest
+    ? answer('BC05-Q2', `Sản xuất ${fmt(production.value)} tCO₂e; chưa có chặng vận chuyển nào được ghi cho lô.`, [{ text: 'Chưa có chặng vận chuyển', ref: 'KPI-05' }],
+      ['Nhập các chặng vận chuyển của lô'], 'missing', 'low')
+    : answer('BC05-Q2',
+      `Sản xuất ${fmt(production.value)} tCO₂e, vận chuyển ${fmt(transport.value, 2)} tCO₂e; ${heaviest.mode.toLowerCase()} nặng nhất (${fmt(heaviest.sharePct)}% phần vận chuyển).`,
+      [{ text: `Sản xuất ${fmt(production.value)} tCO₂e`, ref: 'KPI-04' }, { text: `${heaviest.mode}: ${fmt(heaviest.co2eKg)} kgCO₂e`, ref: heaviest.ref }], [], 'ok', 'medium');
+  const q3 = answer('BC05-Q3',
+    `Sản xuất tính theo số lượng × PCF từng sản phẩm; vận chuyển chia ${String(allocation?.value || 'theo số lượng').charAt(0).toLowerCase()}${String(allocation?.value || 'theo số lượng').slice(1)}.`,
+    [{ text: allocation ? allocation.value : 'Theo số lượng', ref: allocation?.ref || 'PHANBO' }], [], 'ok', 'medium');
+  const q4 = perUnit.previous === null || perUnit.previous === undefined
+    ? answer('BC05-Q4', 'Chưa có lô trước cùng sản phẩm để so sánh.', [{ text: 'Không có lô trước', ref: 'KPI-02' }], [], 'missing', 'low')
+    : answer('BC05-Q4',
+      `Mỗi sản phẩm ${direction(perUnit.changePct)} so với trung bình các lô trước; nên xem lại cơ cấu sản phẩm và các chặng của lô.`,
+      [{ text: `Lô này ${fmt(perUnit.value, 2)} kgCO₂e/sp`, ref: 'KPI-02' }, { text: `Các lô trước ${fmt(perUnit.previous, 2)} kgCO₂e/sp`, ref: 'KPI-02' }],
+      [], perUnit.status, 'medium');
+  return [q1, q2, q3, q4, qualityAnswer('BC05-Q5', pack), actionAnswer('BC05-Q6', pack)];
+}
+
 function bc09(pack) {
   const ready = kpi(pack, 'KPI-01');
   const open = kpi(pack, 'KPI-02');
@@ -249,7 +280,7 @@ function bc09(pack) {
   ];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-09': bc09 };
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-09': bc09 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

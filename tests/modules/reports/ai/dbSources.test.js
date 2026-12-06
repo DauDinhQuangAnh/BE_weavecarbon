@@ -207,3 +207,39 @@ describe('BC-03 corporate inventory loader', () => {
     expect(result).toMatchObject({ ok: false, code: 'AI_REPORT_NO_INVENTORY' });
   });
 });
+
+describe('BC-05 shipment loader', () => {
+  const shipment = { id: 'sh-1', reference_number: 'LH-1', total_weight_kg: '100', created_at: '2026-11-01T00:00:00Z' };
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    shipment_legs: [{ leg_order: 1, transport_mode: 'sea', distance_km: '100', co2e: '1.5', emission_factor_used: '0.015' }],
+    shipment_products: (sql) => (/previous|<>\s*\$2/i.test(sql)
+      ? [{ reference_number: 'LH-0', created_at: '2026-10-01', quantity: '10', production_kg: '40', transport_kg: '2' }]
+      : [{ product_id: 'p1', sku: 'A', name: 'Áo', quantity: '10', weight_kg: '2', allocated_co2e: '1.5', materials_co2e: '3', production_co2e: '1', packaging_co2e: '0.1' }]),
+    shipments: [shipment],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('latest shipment by default; by reference when given; every query scoped to the company', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-05', COMPANY_ID, { includeTransport: 'yes' });
+    expect(result.ok).toBe(true);
+    expect(result.source.shipment.reference_number).toBe('LH-1');
+    expect(result.source.lines[0]).toMatchObject({ quantity: 10, materials_co2e: 3, allocated_co2e: 1.5 });
+    expect(result.source.legs[0]).toMatchObject({ distance_km: 100, co2e: 1.5 });
+    expect(result.source.previousShipments[0]).toMatchObject({ quantity: 10, production_kg: 40, transport_kg: 2 });
+    for (const call of db.calls) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+    const db2 = fakeDb(tables());
+    await loadSource(db2, 'BC-05', COMPANY_ID, { shipmentReference: 'LH-1' });
+    expect(db2.calls.find((c) => /FROM shipments/.test(c.sql)).sql).toMatch(/reference_number = \$2/);
+  });
+
+  test('blocked when there is no shipment', async () => {
+    const db = fakeDb({ companies: [{ name: 'ACME' }], shipments: [] });
+    expect(await loadSource(db, 'BC-05', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_SHIPMENT' });
+  });
+});

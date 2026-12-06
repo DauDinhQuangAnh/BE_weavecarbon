@@ -50,6 +50,11 @@ function normalizeParams(code, raw = {}) {
       const productId = String(p.productId || '').trim();
       return { value: { mode, ...(productId ? { productId } : {}) } };
     }
+    case 'BC-05': {
+      const shipmentReference = String(p.shipmentReference || '').trim().slice(0, 120);
+      const includeTransport = p.includeTransport === 'no' ? 'no' : 'yes';
+      return { value: { ...(shipmentReference ? { shipmentReference } : {}), includeTransport } };
+    }
     case 'BC-09': {
       const purpose = ['general', 'mau06', 'pcf', 'buyer'].includes(p.purpose) ? p.purpose : 'general';
       const asOf = String(p.asOf || '').trim();

@@ -311,6 +311,71 @@ async function loadBc04(db, companyId) {
   };
 }
 
+const SHIPMENT_GAP_PATTERN = /lô hàng|shipment|vận chuyển|vận đơn|logistic|pcf|b\/l/i;
+
+async function loadBc05(db, companyId, params) {
+  const shipmentParams = [companyId];
+  let refFilter = '';
+  if (params.shipmentReference) { shipmentParams.push(String(params.shipmentReference)); refFilter = ' AND reference_number = $2'; }
+  const [company, shipmentRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT id, reference_number, origin_country, origin_city, destination_country, destination_city, status,
+        total_weight_kg, total_distance_km, total_co2e, estimated_arrival, actual_arrival, created_at
+      FROM shipments WHERE company_id = $1${refFilter} ORDER BY created_at DESC LIMIT 1`, shipmentParams),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const shipment = shipmentRes.rows[0] || null;
+  if (!shipment) return { company, shipment: null };
+  const [legsRes, linesRes] = await Promise.all([
+    db.query(`SELECT l.leg_order, l.transport_mode, l.origin_location, l.destination_location, l.distance_km, l.co2e,
+        l.emission_factor_used, l.carrier_name
+      FROM shipment_legs l JOIN shipments s ON s.id = l.shipment_id
+      WHERE s.company_id = $1 AND l.shipment_id = $2 ORDER BY l.leg_order`, [companyId, shipment.id]),
+    db.query(`SELECT sp.product_id, p.sku, p.name, sp.quantity, sp.weight_kg, sp.allocated_co2e, p.weight_kg AS unit_weight_kg,
+        p.materials_co2e, p.production_co2e, p.packaging_co2e, p.transport_co2e, p.data_confidence_score,
+        ps.version AS snapshot_version, ps.calculated_at
+      FROM shipment_products sp
+      JOIN shipments s ON s.id = sp.shipment_id
+      JOIN products p ON p.id = sp.product_id AND p.company_id = s.company_id
+      LEFT JOIN latest_product_assessment_snapshots ps ON ps.product_id = p.id AND ps.company_id = p.company_id
+      WHERE s.company_id = $1 AND sp.shipment_id = $2 ORDER BY p.sku`, [companyId, shipment.id])
+  ]);
+  const lines = linesRes.rows.map((r) => {
+    const calculated = r.snapshot_version !== null && r.snapshot_version !== undefined || toNumber(r.materials_co2e) !== null;
+    return {
+      product_id: r.product_id, sku: r.sku, name: r.name, quantity: toNumber(r.quantity), weight_kg: toNumber(r.weight_kg),
+      allocated_co2e: toNumber(r.allocated_co2e), unit_weight_kg: toNumber(r.unit_weight_kg),
+      // Sản phẩm chưa có lần tính PCF: để trống (không coi là 0).
+      materials_co2e: calculated ? toNumber(r.materials_co2e) : null, production_co2e: calculated ? toNumber(r.production_co2e) : null,
+      packaging_co2e: calculated ? toNumber(r.packaging_co2e) : null, transport_co2e: toNumber(r.transport_co2e),
+      data_confidence_score: toNumber(r.data_confidence_score), snapshot_version: r.snapshot_version ?? null, calculated_at: r.calculated_at || null
+    };
+  });
+  const productIds = lines.map((l) => l.product_id).filter(Boolean);
+  const previousRes = productIds.length
+    ? await db.query(`SELECT s.reference_number, s.created_at, SUM(sp.quantity) AS quantity,
+        SUM(sp.quantity * (COALESCE(p.materials_co2e, 0) + COALESCE(p.production_co2e, 0) + COALESCE(p.packaging_co2e, 0))) AS production_kg,
+        MAX(s.total_co2e) AS transport_kg
+      FROM shipments s
+      JOIN shipment_products sp ON sp.shipment_id = s.id
+      JOIN products p ON p.id = sp.product_id AND p.company_id = s.company_id
+      WHERE s.company_id = $1 AND s.id <> $2 AND s.created_at < $3
+        AND EXISTS (SELECT 1 FROM shipment_products x WHERE x.shipment_id = s.id AND x.product_id = ANY($4::uuid[]))
+      GROUP BY s.id, s.reference_number, s.created_at ORDER BY s.created_at DESC LIMIT 5`, [companyId, shipment.id, shipment.created_at, productIds])
+    : { rows: [] };
+  return {
+    company,
+    shipment: { ...shipment, total_weight_kg: toNumber(shipment.total_weight_kg), total_distance_km: toNumber(shipment.total_distance_km), total_co2e: toNumber(shipment.total_co2e) },
+    legs: legsRes.rows.map((l) => ({ ...l, distance_km: toNumber(l.distance_km), co2e: toNumber(l.co2e), emission_factor_used: toNumber(l.emission_factor_used) })),
+    lines,
+    previousShipments: previousRes.rows.map((p) => ({ reference_number: p.reference_number, created_at: p.created_at, quantity: toNumber(p.quantity),
+      production_kg: toNumber(p.production_kg), transport_kg: toNumber(p.transport_kg) })),
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && SHIPMENT_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
 async function loadBc09(db, companyId, params) {
   const asOf = String(params.asOf || new Date().toISOString()).slice(0, 10);
   const previousCutoff = new Date(new Date(`${asOf}T00:00:00Z`).getTime() - 30 * 86400000).toISOString().slice(0, 10);
@@ -337,7 +402,7 @@ async function loadBc09(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-09': loadBc09 };
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-09': loadBc09 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

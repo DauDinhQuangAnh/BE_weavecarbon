@@ -545,6 +545,20 @@ function specialBlock(l, snapshot) {
       { key: 'note', label: 'Cách trình bày', width: 4 }
     ], sp.separate || []);
     doc.y += 2;
+  } else if (code === 'BC-05') {
+    l.pageTitle('Vận chuyển theo chặng');
+    if ((sp.legs || []).length) l.hbars(sp.legs, { unit: 'kgCO₂e', maxItems: 8 });
+    else l.para('Chưa có chặng vận chuyển nào được ghi cho lô này.', { color: C.text2 });
+    l.h2('Sản xuất và vận chuyển (kgCO₂e)');
+    l.hbars(sp.split || [], { unit: 'kgCO₂e', maxItems: 2 });
+    l.h2('Phân bổ theo sản phẩm');
+    l.table([
+      { key: 'sku', label: 'Mã SP', width: 1.4 }, { key: 'name', label: 'Sản phẩm', width: 2.4 },
+      { key: 'quantity', label: 'Số lượng', width: 1.1, align: 'right', format: (v) => fmt(v, 0) },
+      { key: 'productionKg', label: 'Sản xuất (kg)', width: 1.4, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
+      { key: 'transportKg', label: 'Vận chuyển (kg)', width: 1.4, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
+      { key: 'perUnitKg', label: 'Mỗi SP (kg)', width: 1.2, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 2)) }
+    ], sp.products || []);
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');
@@ -607,7 +621,14 @@ function qaBlock(l, definition, assessment) {
     const question = a.question || definition.questions.find((q) => q.id === a.question_id)?.text || a.question_id;
     doc.font(FB).fontSize(12.75);
     const qh = doc.heightOfString(question, { width: CW });
-    l.ensure(qh + 90);
+    // Giữ cả câu (tiêu đề, kết luận, dẫn chứng, ô "Nên làm") trên cùng một trang khi vừa một trang.
+    const actionsText = (a.actions || []).map((act) => `Nên làm: ${act}`).join('\n');
+    const muted0 = a.removed || a.unanswered;
+    const conclusionH = doc.font(muted0 ? F : FB).fontSize(11.25).heightOfString(a.conclusion || '', { width: CW }) + 6;
+    const evidenceH = (a.evidence || []).reduce((t, e) => t + doc.font(F).fontSize(9.75).heightOfString(e.text, { width: CW - 96 }) + 4, 0);
+    const actionsH = actionsText ? doc.font(F).fontSize(9.75).heightOfString(actionsText, { width: CW - 24 }) + 20 : 0;
+    const whole = 14 + qh + 5 + 22 + conclusionH + evidenceH + actionsH;
+    l.ensure(whole <= CONTENT_BOTTOM - CONTENT_TOP ? whole : qh + 90);
     doc.font(FB).fontSize(9).fillColor(C.brown).text(`CÂU ${index + 1}`, M, doc.y, { characterSpacing: 0.6 });
     doc.y += 3;
     doc.font(FB).fontSize(12.75).fillColor(C.green).text(question, M, doc.y, { width: CW });
@@ -904,9 +925,31 @@ function footers(doc, definition, snapshot) {
 /**
  * @returns {Promise<Buffer>}
  */
+/**
+ * Font BeVietnamPro không có một số ký tự (mũi tên, dấu tích, chấm tròn…) — pdfkit sẽ bỏ trống chúng.
+ * Thay bằng ký tự gần nghĩa có trong font, áp cho mọi chữ (của hệ thống và của AI) và cho cả phép đo chữ.
+ */
+const GLYPH_FALLBACKS = [
+  [/[→⇒⟶➔➜▸►]/g, '›'], [/[←⇐⟵◂◄]/g, '‹'], [/[✓✔☑]/g, '•'], [/[✗✘☒]/g, '×'],
+  [/[●○■□▪▫★☆◆◇]/g, '•'], [/′/g, "'"], [/″/g, '"']
+];
+
+function pdfSafe(text) {
+  if (typeof text !== 'string') return text;
+  return GLYPH_FALLBACKS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
+}
+
+function withGlyphFallbacks(doc) {
+  for (const method of ['text', 'widthOfString', 'heightOfString']) {
+    const original = doc[method].bind(doc);
+    doc[method] = (value, ...rest) => original(pdfSafe(value), ...rest);
+  }
+  return doc;
+}
+
 function renderPdf(definition, snapshot, assessment, meta) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', autoFirstPage: false, margins: { top: 0, bottom: 0, left: M, right: M }, bufferPages: true, info: { Title: definition.title, Author: 'WeaveCarbon' } });
+    const doc = withGlyphFallbacks(new PDFDocument({ size: 'A4', autoFirstPage: false, margins: { top: 0, bottom: 0, left: M, right: M }, bufferPages: true, info: { Title: definition.title, Author: 'WeaveCarbon' } }));
     doc.registerFont(F, path.join(FONT_DIR, 'BeVietnamPro-Regular.ttf'));
     doc.registerFont(FB, path.join(FONT_DIR, 'BeVietnamPro-Bold.ttf'));
     const chunks = [];
@@ -952,4 +995,4 @@ function renderPdf(definition, snapshot, assessment, meta) {
   });
 }
 
-module.exports = { renderPdf, BANNER };
+module.exports = { renderPdf, BANNER, pdfSafe };

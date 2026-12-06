@@ -12,6 +12,7 @@ const PARAMS = {
   'BC-02': { reportingYear: 2025 },
   'BC-03': { reportingYear: 2025 },
   'BC-04': { mode: 'single' },
+  'BC-05': { includeTransport: 'yes' },
   'BC-09': { purpose: 'general', asOf: '2026-12-04' }
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
@@ -30,7 +31,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-09'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -54,6 +55,27 @@ describe('renderPdf', () => {
     expect(text).toContain('Phát thải sinh học, loại bỏ và bù trừ');
     expect(text).toContain('không trừ vào tổng');
     expect(text).toContain('Tín chỉ bù trừ đã hủy (offsets)');
+  });
+
+  test('BC-05 special page: legs with their emissions and the per-product allocation table', async () => {
+    const { text } = await render('BC-05');
+    expect(text).toContain('Vận chuyển theo chặng');
+    expect(text).toContain('Đường biển: Cảng Cát Lái › Cảng Rotterdam');
+    expect(text).toContain('Phân bổ theo sản phẩm');
+    expect(text).toContain('QJ-DEN-02');
+  });
+
+  test('characters the PDF font lacks (→, ✓, ●…) are replaced, never dropped — in system text and in AI text', async () => {
+    const { text } = await render('BC-05');
+    expect(text).toContain('Bình Dương (VN) › Hamburg (DE)');
+    const definition = getDefinition('BC-01');
+    const snapshot = buildSnapshot('BC-01', getSampleSource('BC-01', PARAMS['BC-01']), PARAMS['BC-01']);
+    const pack = buildDataPack(definition, snapshot);
+    const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample' });
+    const guarded = guardAssessment(definition, pack, assessment).assessment;
+    guarded.answers[0].conclusion = 'Điện → khí ✓ xong ● kiểm tra';
+    const parsed = await pdfParse(await renderPdf(definition, snapshot, guarded, META));
+    expect(parsed.text.replace(/\s+/g, ' ')).toContain('Điện › khí ✓ xong • kiểm tra'.replace('✓', '•'));
   });
 
   test('real data PDF has no DEMO mark', async () => {

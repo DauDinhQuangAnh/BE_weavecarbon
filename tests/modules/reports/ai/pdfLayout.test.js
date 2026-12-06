@@ -137,6 +137,7 @@ describe('PDF layout with long labels', () => {
     ['BC-02', { reportingYear: 2025 }],
     ['BC-03', { reportingYear: 2025 }],
     ['BC-04', { mode: 'single' }],
+    ['BC-05', { includeTransport: 'yes' }],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
   ])('%s: cover table of contents points at the pages where each section starts', async (code, params) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, params), params);
@@ -157,6 +158,7 @@ describe('PDF layout with long labels', () => {
     ['BC-01', { period: '2026-11' }],
     ['BC-02', { reportingYear: 2025 }],
     ['BC-03', { reportingYear: 2025 }],
+    ['BC-05', { includeTransport: 'yes' }],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
   ])('%s: the version block never sits alone on the last page', async (code, params) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, params), params);
@@ -166,7 +168,7 @@ describe('PDF layout with long labels', () => {
     expect(version.y).toBeLessThan(scope.y);
   });
 
-  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-09': {} };
+  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-05': { includeTransport: 'yes' }, 'BC-09': {} };
 
   test.each(Object.keys(SAMPLE_PARAMS))('%s: cover "File đi kèm" file name stays on one line', async (code) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
@@ -192,5 +194,16 @@ describe('PDF layout with long labels', () => {
     const { items } = await renderWithPositions('BC-02', getSampleSource('BC-02', {}), { reportingYear: 2025 });
     const lines = items.filter((i) => i.page === 2 && Math.abs(i.size - 9) < 0.05).map((i) => i.str.replace(/\u00a0/g, ' ').trim());
     expect(lines).toContain('(Scope 1 + 2)');
+  });
+
+  test.each(Object.keys(SAMPLE_PARAMS))('%s: each answer\'s "Nên làm" box stays on the page of its question', async (code) => {
+    const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
+    const labels = items.filter((i) => /^CÂU \d+$/.test(i.str.trim())).sort((a, b) => a.page - b.page || b.y - a.y);
+    const boxes = items.filter((i) => i.str.startsWith('Nên làm:'));
+    const split = boxes.filter((box) => {
+      const owner = [...labels].reverse().find((lab) => lab.page < box.page || (lab.page === box.page && lab.y >= box.y));
+      return owner && owner.page !== box.page;
+    }).map((b) => `trang ${b.page}: ${b.str.slice(0, 40)}`);
+    expect(split).toEqual([]);
   });
 });

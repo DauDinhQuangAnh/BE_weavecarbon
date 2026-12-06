@@ -7,3 +7,11 @@ describe('normalizeParams — wave 2', () => {
     expect(normalizeParams('BC-03', { reportingYear: 2025, inventoryReference: '  GHG-2025 ' })).toEqual({ value: { reportingYear: 2025, inventoryReference: 'GHG-2025' } });
   });
 });
+
+describe('normalizeParams — BC-05', () => {
+  test('shipment reference optional, transport defaults to yes', () => {
+    expect(normalizeParams('BC-05', {})).toEqual({ value: { includeTransport: 'yes' } });
+    expect(normalizeParams('BC-05', { shipmentReference: ' LH-2026-118 ', includeTransport: 'no' })).toEqual({ value: { shipmentReference: 'LH-2026-118', includeTransport: 'no' } });
+    expect(normalizeParams('BC-05', { includeTransport: 'maybe' })).toEqual({ value: { includeTransport: 'yes' } });
+  });
+});
