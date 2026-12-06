@@ -98,15 +98,16 @@ function build(source, params) {
   const verified = (pilot.evidence || []).some((e) => e.status === 'third_party_verified');
   const facility = pilot.facility || {};
   const route = PROCESS_LABELS[pilot.process?.process_type] || pilot.process?.name || '';
-  const fmtTonnes = (v) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(v)} tấn`;
+  const vi = (v, digits) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits }).format(v);
+  const fmtTonnes = (v) => `${vi(v, 1)} tấn`;
   // 10 thông tin nhà nhập khẩu EU thường hỏi cho hàng CBAM.
   const reqRows = [
     { item: 'Mã CN của hàng', status: screen.level === 'heading' ? 'Có' : 'Cần rà soát', value: screen.code, note: screen.label },
     { item: 'Cơ sở sản xuất và nước xuất xứ', status: facility.name ? 'Có' : 'Chưa có', value: facility.name ? `${facility.name} (${facility.country_code || '—'})` : '', note: '' },
     { item: 'Tuyến sản xuất', status: route ? 'Có' : 'Chưa có', value: route, note: '' },
     { item: 'Sản lượng của kỳ', status: output > 0 ? 'Có' : 'Chưa có', value: output > 0 ? fmtTonnes(output) : '', note: `${formatDateVi(pilot.period_start)}–${formatDateVi(pilot.period_end)}` },
-    { item: 'Phát thải trực tiếp riêng', status: kg.direct > 0 ? 'Có' : 'Chưa có', value: kg.direct > 0 ? `${perTonne(kg.direct)} tCO₂e/tấn` : '', note: '' },
-    { item: 'Lượng điện tiêu thụ', status: mwh > 0 ? 'Có' : 'Chưa có', value: mwh > 0 ? `${round(mwh, 1)} MWh` : '', note: '' },
+    { item: 'Phát thải trực tiếp riêng', status: kg.direct > 0 ? 'Có' : 'Chưa có', value: kg.direct > 0 ? `${vi(perTonne(kg.direct), 3)} tCO₂e/tấn` : '', note: '' },
+    { item: 'Lượng điện tiêu thụ', status: mwh > 0 ? 'Có' : 'Chưa có', value: mwh > 0 ? `${vi(mwh, 1)} MWh` : '', note: '' },
     { item: 'Tiền chất và phát thải nội hàm của tiền chất', status: precursorRows.length ? 'Cần rà soát' : 'Có', value: precursorRows.length ? `${precursorRows.length} tiền chất` : 'Không dùng tiền chất mua vào',
       note: precursorRows.length ? 'Đang tính theo hệ số, chưa có số của nhà cung cấp' : '' },
     { item: 'Giá carbon đã trả tại nước xuất xứ', status: 'Chưa có', value: '', note: 'Chưa có thông tin trong hệ thống' },

@@ -79,6 +79,10 @@ describe('BC-08 CBAM — báo cáo', () => {
     expect(rows.filter((r) => r.status === 'Chưa có').map((r) => r.item)).toEqual([
       'Giá carbon đã trả tại nước xuất xứ', 'Báo cáo thẩm tra độc lập', 'Phương pháp tính được chuyên gia duyệt']);
     expect(rows.find((r) => r.item === 'Lượng điện tiêu thụ')).toMatchObject({ status: 'Có', value: '540 MWh' });
+    // Số trong chữ viết theo kiểu Việt Nam (dấu phẩy thập phân), giống PDF.
+    expect(rows.find((r) => r.item === 'Phát thải trực tiếp riêng')).toMatchObject({ status: 'Có', value: '0,19 tCO₂e/tấn' });
+    const odd = buildSnapshot('BC-08', sampleWith((s) => { s.pilot.lines[2].activityQuantity = 540550; }), PARAMS);
+    expect(sheet(odd, 'YEUCAU').rows.find((r) => r.item === 'Lượng điện tiêu thụ').value).toBe('540,6 MWh');
     expect(kpi(snapshot, 'KPI-06')).toMatchObject({ value: 3, unit: '/10 mục chưa có', status: 'risk' });
     const groups = snapshot.quality.gaps.map((g) => g.group);
     expect(groups[0]).toBe('Chưa có báo cáo thẩm tra độc lập');
