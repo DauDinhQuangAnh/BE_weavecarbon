@@ -175,6 +175,7 @@ class CorporateGhgInventoryService {
     const result = await this.database.query(
       `SELECT activity.id, activity.activity_reference, activity.activity_type,
               activity.period_start, activity.period_end, activity.quantity,
+              to_char(activity.period_start, 'YYYY-MM') AS period_month,
               activity.canonical_unit, activity.raw_payload,
               facility.facility_reference,
               COALESCE((SELECT array_agg(link.evidence_document_id::text ORDER BY link.evidence_document_id)
@@ -224,7 +225,8 @@ class CorporateGhgInventoryService {
         calculatedCo2eKg: co2eKg,
         reportedCo2eKg: co2eKg,
         recordStatus: 'verified',
-        billingPeriod: dateOnly(row.period_start)?.slice(0, 7) || normalized.reportingPeriodStart.slice(0, 7),
+        // Calendar month from SQL (DB TimeZone): a JS Date is UTC and would label day-1 activities with the previous month.
+        billingPeriod: text(row.period_month) || dateOnly(row.period_start)?.slice(0, 7) || normalized.reportingPeriodStart.slice(0, 7),
         evidenceDocumentId: evIds[0] || null,
         evidenceDocumentIds: evIds
       });

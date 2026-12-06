@@ -25,6 +25,21 @@ describe('R13 corporate GHG inventory persistence', () => {
     expect(rows[1]).toMatchObject({ facilityReference: 'FAC-1', category: 'stationary_combustion', factorSource: 'DEFRA' });
   });
 
+  test('labels an approved activity with its calendar month from the database, not a UTC-shifted Date', async () => {
+    // DB TimeZone Asia/Bangkok: "2026-11-01 00:00 +07" arrives from node-postgres as 2026-10-31T17:00Z.
+    const database = { query: jest.fn().mockResolvedValueOnce({ rows: [{ id: 'act-1', activity_reference: 'ACT-1',
+      activity_type: 'lpg', period_start: new Date('2026-10-31T17:00:00.000Z'), period_end: new Date('2026-11-29T17:00:00.000Z'),
+      period_month: '2026-11', quantity: '120', canonical_unit: 'kg', raw_payload: {}, facility_reference: 'FAC-1',
+      evidence_document_ids: [] }] }) };
+    const service = new CorporateGhgInventoryService(database);
+    const normalized = normalizeCorporateGhgInput({ reportingPeriodStart: '2026-11-01', reportingPeriodEnd: '2026-11-30',
+      scope2Accounting: { locationBasedFactorVersion: '2023', gwpBasis: 'AR6' } });
+    const rows = await service._loadApprovedIndustrialActivities(companyId, normalized);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ scope: 'scope1', billingPeriod: '2026-11', activityValue: 120 });
+    expect(database.query.mock.calls[0][0]).toMatch(/to_char\(activity\.period_start, 'YYYY-MM'\) AS period_month/);
+  });
+
   test('rejects approval by a non-inventory-reviewer role without database writes', async () => {
     const database = { query: jest.fn() }; const service = new CorporateGhgInventoryService(database);
     const result = await service.review(companyId, inventoryId, userId,
