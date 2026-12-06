@@ -113,10 +113,13 @@ function build(source, params) {
       action: `Theo dõi phản hồi của ${r.supplier_name}${r.deadline ? ` trước ${formatDateVi(r.deadline)}` : ''}`, deadline: null })),
     ...(source.dataGaps || []).map(gapFromRow)
   ].map((g, i) => ({ g, i })).sort((a, b) => ((RISK_ORDER[a.g.risk] ?? 3) - (RISK_ORDER[b.g.risk] ?? 3)) || a.i - b.i).map(({ g }) => g);
+  // Chất lượng dữ liệu của chính số liệu carbon nhà cung cấp (thang hệ thống: L5 cao nhất, L1 thấp nhất).
   const quality = qualityFrom({
-    dqlRows: source.dqlRows || [],
-    evidencePct: suppliers.length ? (withCarbon.length / suppliers.length) * 100 : null,
-    verifiedPct: suppliers.length ? (bySource('supplier_specific').length / suppliers.length) * 100 : null,
+    dqlRows: withCarbon.filter((s) => s.carbon.data_quality_level).map((s) => ({ subject_type: 'supplier', subject_reference: s.name,
+      data_quality_level: s.carbon.data_quality_level, overall_score: s.carbon.data_quality_score ?? null })),
+    // Chỉ số liệu có chứng từ đính kèm thật; chỉ điểm đã được chuyên gia rà soát mới tính là đã xác nhận.
+    evidencePct: suppliers.length ? (withCarbon.filter((s) => s.carbon.has_evidence).length / suppliers.length) * 100 : null,
+    verifiedPct: suppliers.length ? (suppliers.filter((s) => s.review_status === 'reviewed').length / suppliers.length) * 100 : null,
     gaps
   });
 
@@ -131,7 +134,7 @@ function build(source, params) {
 
   const sheets = [
     sheet('NCC', 'Nhà cung cấp & điểm', 'Điểm carbon, khí hậu, phụ thuộc và điểm tổng theo mô hình trọng số đã duyệt, xếp từ cao xuống thấp.', 'Biết nhà cung cấp nào cần chú ý nhất.', [
-      { key: 'reference', header: 'Mã' }, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'category', header: 'Nhóm' }, { key: 'material', header: 'Cung cấp' },
+      { key: 'reference', header: 'Mã NCC' }, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'category', header: 'Nhóm' }, { key: 'material', header: 'Cung cấp' },
       { key: 'carbonScore', header: 'Điểm carbon', numFmt: '0.0' }, { key: 'climateScore', header: 'Điểm khí hậu', numFmt: '0.0' },
       { key: 'dependencyScore', header: 'Điểm phụ thuộc', numFmt: '0.0' }, { key: 'weightedScore', header: 'Điểm tổng', numFmt: '0.0' },
       { key: 'band', header: 'Mức ưu tiên' }, { key: 'singleSource', header: 'Nguồn duy nhất' }, { key: 'dependencyPct', header: '% sản xuất phụ thuộc', numFmt: '0.0' },

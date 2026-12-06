@@ -23,16 +23,31 @@ function answer(questionId, conclusion, evidence, actions, status, confidence) {
   return { question_id: questionId, conclusion, evidence, actions, status, confidence };
 }
 
+/** Chứng từ hoặc phần đã xác nhận dưới 50% thì không được kết luận "Ổn" hay độ tin cậy cao. */
+const WEAK_PROOF_PCT = 50;
+
 function qualityAnswer(id, pack) {
   const q = pack.quality;
   const parts = [];
   if (q.l3PlusPct !== null) parts.push(`${fmt(q.l3PlusPct)}% dữ liệu đạt mức L3 trở lên`);
   if (q.evidencePct !== null) parts.push(`${fmt(q.evidencePct)}% số liệu có chứng từ`);
-  const conclusion = parts.length ? `Tin được ở mức vừa phải: ${parts.join(', ')}.` : 'Chưa có đánh giá chất lượng dữ liệu cho phần này.';
-  const status = q.l3PlusPct === null ? 'missing' : (q.l3PlusPct >= 80 ? 'ok' : 'watch');
+  if (q.verifiedPct !== null) parts.push(`${fmt(q.verifiedPct)}% đã xác nhận`);
+  const weakProof = (q.evidencePct !== null && q.evidencePct < WEAK_PROOF_PCT) || (q.verifiedPct !== null && q.verifiedPct < WEAK_PROOF_PCT);
+  const status = q.l3PlusPct === null ? 'missing' : (q.l3PlusPct >= 80 && !weakProof ? 'ok' : 'watch');
+  const level = status === 'ok' ? 'khá' : 'vừa phải';
+  const conclusion = parts.length ? `Tin được ở mức ${level}: ${parts.join(', ')}.` : 'Chưa có đánh giá chất lượng dữ liệu cho phần này.';
+  const base = confidenceFrom(q);
+  const confidence = weakProof && base === 'high' ? 'medium' : base;
   const gap = q.gaps[0];
   return answer(id, conclusion, [{ text: `Còn ${q.gaps.length} khoảng trống dữ liệu`, ref: 'QUALITY' }],
-    gap ? [`${gap.action} (${gap.group})`] : [], status, confidenceFrom(q));
+    gap ? [`${gap.action} (${gap.group})`] : [], status, confidence);
+}
+
+/** Mã dòng GAP-n của một khoảng trống trong sheet "Khoảng trống dữ liệu" (cùng thứ tự với quality.gaps). */
+function gapRef(pack, gap) {
+  const rows = table(pack, 'GAP');
+  const row = rows.find((r) => r.group === gap.group && r.action === gap.action) || rows[pack.quality.gaps.indexOf(gap)];
+  return row ? row.ref : 'QUALITY';
 }
 
 const RISK_ORDER = { Cao: 0, 'Trung bình': 1, Thấp: 2 };
@@ -40,15 +55,18 @@ const RISK_ORDER = { Cao: 0, 'Trung bình': 1, Thấp: 2 };
 function actionAnswer(id, pack, extra = []) {
   const gaps = [...pack.quality.gaps].sort((a, b) => (RISK_ORDER[a.risk] ?? 3) - (RISK_ORDER[b.risk] ?? 3));
   const seen = new Set();
-  const actions = [...extra, ...gaps.map((g) => `${g.action} — ${g.group}`)]
-    .filter((a) => { const key = a.split(' — ')[0]; if (seen.has(key)) return false; seen.add(key); return true; })
+  const picked = [...extra.map((text) => ({ text, gap: null })), ...gaps.map((g) => ({ text: `${g.action} — ${g.group}`, gap: g }))]
+    .filter((a) => { const key = a.text.split(' — ')[0]; if (seen.has(key)) return false; seen.add(key); return true; })
     .slice(0, 2);
+  const actions = picked.map((a) => a.text);
   const top = gaps[0]?.risk;
   const conclusion = !actions.length ? 'Không có việc gấp; tiếp tục cập nhật dữ liệu đúng hạn.'
     : (top === 'Cao' ? 'Ưu tiên xử lý khoảng trống dữ liệu có ảnh hưởng cao trước.'
       : `Chưa có khoảng trống mức cao; nên xử lý trước các khoảng trống mức ${String(top || 'thấp').toLowerCase()}.`);
+  // Dẫn thẳng mã GAP-n của từng việc được chọn (không chỉ "QUALITY").
+  const evidence = picked.filter((a) => a.gap).map((a) => ({ text: `${a.gap.group}: mức ${String(a.gap.risk).toLowerCase()}`, ref: gapRef(pack, a.gap) }));
   return answer(id, conclusion,
-    [{ text: 'Danh sách khoảng trống dữ liệu', ref: 'QUALITY' }], actions, actions.length ? 'watch' : 'ok', confidenceFrom(pack.quality));
+    evidence.length ? evidence : [{ text: 'Danh sách khoảng trống dữ liệu', ref: 'QUALITY' }], actions, actions.length ? 'watch' : 'ok', confidenceFrom(pack.quality));
 }
 
 const table = (pack, key) => pack.tables.find((t) => t.key === key)?.rows || [];
@@ -357,19 +375,34 @@ function bc06(pack) {
     : answer('BC06-Q1', `Đến nay cơ sở đã dùng ${fmt(used.value)}% hạn ngạch: ${fmt(gross.value)} trên ${fmt(quota.value)} tCO₂e.`,
       [{ text: `Đã dùng ${fmt(used.value)}%`, ref: 'KPI-01' }, { text: `Phát thải ${fmt(gross.value)} tCO₂e`, ref: 'KPI-02' }, { text: `Hạn ngạch ${fmt(quota.value)} tCO₂e`, ref: 'KPI-03' }],
       [], used.status, 'medium');
+  const projection = table(pack, 'DUPHONG');
+  const row = (item) => projection.find((r) => r.item === item);
+  const draft = row('Tín chỉ chưa xác nhận (nháp / chưa có chứng từ / khác năm)');
+  const runNoDraft = row('Thiếu (+) / thừa (−) nếu giữ tốc độ, không tính tín chỉ chưa xác nhận');
+  const planNoDraft = row('Thiếu (+) / thừa (−) nếu đạt giảm dự kiến, không tính tín chỉ chưa xác nhận');
+  const creditRows = table(pack, 'VITHE').filter((r) => draft && String(draft.note || '').split(', ').includes(r.reference));
   const q2 = !has(gapRun)
     ? answer('BC06-Q2', 'Chưa dự phóng được vì thiếu hạn ngạch hoặc dữ liệu theo tháng.', [{ text: 'Thiếu dữ liệu dự phóng', ref: 'KPI-04' }], [], 'missing', 'low')
-    : answer('BC06-Q2', `Nếu giữ tốc độ, cả năm khoảng ${fmt(runRate.value)} tCO₂e, ${side(gapRun.value)} khoảng ${fmt(Math.abs(gapRun.value))} tCO₂e so với hạn ngạch và tín chỉ.`,
-      [{ text: `Dự phóng ${fmt(runRate.value)} tCO₂e`, ref: 'KPI-04' }, { text: `${gapRun.value > 0 ? 'Thiếu' : 'Thừa'} ${fmt(Math.abs(gapRun.value))} tCO₂e`, ref: 'KPI-05' }],
-      gapRun.value > 0 ? ['Rà soát các nguồn phát thải lớn nhất của cơ sở trong các tháng còn lại'] : [], gapRun.status, 'medium');
+    : answer('BC06-Q2', draft && runNoDraft && runNoDraft.value !== null
+      ? `Nếu giữ tốc độ, cả năm khoảng ${fmt(runRate.value)} tCO₂e, ${side(gapRun.value)} ${fmt(Math.abs(gapRun.value))} tCO₂e; bỏ ${fmt(draft.value)} tCO₂e tín chỉ nháp thì ${side(runNoDraft.value)} ${fmt(Math.abs(runNoDraft.value))} tCO₂e.`
+      : `Nếu giữ tốc độ, cả năm khoảng ${fmt(runRate.value)} tCO₂e, ${side(gapRun.value)} khoảng ${fmt(Math.abs(gapRun.value))} tCO₂e so với hạn ngạch và tín chỉ.`,
+      [{ text: `Dự phóng ${fmt(runRate.value)} tCO₂e`, ref: 'KPI-04' }, { text: `${gapRun.value > 0 ? 'Thiếu' : 'Thừa'} ${fmt(Math.abs(gapRun.value))} tCO₂e (đã trừ cả tín chỉ chưa xác nhận)`, ref: 'KPI-05' },
+        ...(draft ? [...creditRows.map((r) => ({ text: `${r.reference}: ${String(r.status).toLowerCase()}, ${fmt(r.quantity)} tCO₂e, năm ${r.vintage}, chứng từ: ${String(r.evidence).toLowerCase()}`, ref: r.ref })),
+          { text: `Không tính tín chỉ chưa xác nhận: ${side(runNoDraft.value)} ${fmt(Math.abs(runNoDraft.value))} tCO₂e`, ref: runNoDraft.ref }] : [])],
+      [...(gapRun.value > 0 || (runNoDraft && runNoDraft.value > 0) ? ['Rà soát các nguồn phát thải lớn nhất của cơ sở trong các tháng còn lại'] : []),
+        ...(draft ? ['Xác nhận hoặc bỏ tín chỉ bản nháp trước khi dùng vị thế để ra quyết định'] : [])],
+      draft && runNoDraft && runNoDraft.value > 0 ? 'risk' : gapRun.status, 'medium');
   const scenarios = table(pack, 'SANGKIEN');
   const planned = table(pack, 'DUPHONG').find((r) => r.item === 'Giảm dự kiến theo kịch bản');
   const q3 = !scenarios.length
     ? answer('BC06-Q3', 'Chưa có sáng kiến giảm phát thải nào được tính vào vị thế hạn ngạch.', [{ text: 'Không có kịch bản gắn với vị thế', ref: 'KPI-06' }], [], 'watch', 'medium')
-    : answer('BC06-Q3', `${scenarios.map((r) => r.initiative).join(', ')} được tính giảm ${fmt(planned?.value)} tCO₂e; nếu đạt, cuối năm ${side(gapPlan.value)} khoảng ${fmt(Math.abs(gapPlan.value))} tCO₂e.`,
+    : answer('BC06-Q3', draft && planNoDraft && planNoDraft.value !== null
+      ? `${scenarios.map((r) => r.initiative).join(', ')} giảm ${fmt(planned?.value)} tCO₂e; nếu đạt, ${side(gapPlan.value)} ${fmt(Math.abs(gapPlan.value))} tCO₂e, bỏ tín chỉ nháp thì ${side(planNoDraft.value)} ${fmt(Math.abs(planNoDraft.value))} tCO₂e.`
+      : `${scenarios.map((r) => r.initiative).join(', ')} được tính giảm ${fmt(planned?.value)} tCO₂e; nếu đạt, cuối năm ${side(gapPlan.value)} khoảng ${fmt(Math.abs(gapPlan.value))} tCO₂e.`,
       [...scenarios.slice(0, 2).map((r) => ({ text: `${r.initiative} — ${r.title}: ${fmt(r.reduction)} tCO₂e`, ref: r.ref })),
-        { text: `Sau giảm dự kiến: ${gapPlan.value > 0 ? 'thiếu' : 'thừa'} ${fmt(Math.abs(gapPlan.value))} tCO₂e`, ref: 'KPI-06' }],
-      [], gapPlan.status, 'medium');
+        { text: `Sau giảm dự kiến: ${gapPlan.value > 0 ? 'thiếu' : 'thừa'} ${fmt(Math.abs(gapPlan.value))} tCO₂e`, ref: 'KPI-06' },
+        ...(draft && planNoDraft ? [{ text: `Không tính tín chỉ chưa xác nhận: ${side(planNoDraft.value)} ${fmt(Math.abs(planNoDraft.value))} tCO₂e`, ref: planNoDraft.ref }] : [])],
+      [], draft && planNoDraft && planNoDraft.value > 0 ? 'watch' : gapPlan.status, 'medium');
   return [q1, q2, q3, qualityAnswer('BC06-Q4', pack), actionAnswer('BC06-Q5', pack)];
 }
 
@@ -389,8 +422,9 @@ function bc07(pack) {
 
   const q1 = answer('BC07-Q1',
     `Đã có bằng chứng cho ${fmt(progress.value)}% mục tiêu; ${shortfall?.value ? `kịch bản dự kiến còn thiếu ${fmt(shortfall.value)} tCO₂e so với mục tiêu` : 'kịch bản dự kiến đã đủ mục tiêu'}.`,
-    [{ text: `Mục tiêu ${fmt(target.value)} tCO₂e`, ref: 'KPI-01' }, { text: `Đã có bằng chứng ${fmt(achievedK.value)} tCO₂e`, ref: 'KPI-03' },
-      ...(shortfall ? [{ text: `Còn thiếu ${fmt(shortfall.value)} tCO₂e`, ref: shortfall.ref }] : [])],
+    [{ text: `Đã có bằng chứng ${fmt(progress.value)}% mục tiêu`, ref: 'KPI-04' },
+      ...(shortfall ? [{ text: `Còn thiếu ${fmt(shortfall.value)} tCO₂e`, ref: shortfall.ref }] : []),
+      { text: `Mục tiêu ${fmt(target.value)} tCO₂e`, ref: 'KPI-01' }, { text: `Đã có bằng chứng ${fmt(achievedK.value)} tCO₂e`, ref: 'KPI-03' }],
     [], progress.status === 'ok' && !shortfall?.value ? 'ok' : 'watch', 'medium');
   const q2 = answer('BC07-Q2',
     `${top ? `${top.reference} giảm nhiều nhất (${fmt(top.planned)} tCO₂e dự kiến)` : 'Chưa có sáng kiến nào có kịch bản'}${late.length ? `; ${late.map((r) => r.reference).join(', ')} đang trễ hạn` : '; chưa có sáng kiến trễ hạn'}.`,
@@ -398,12 +432,20 @@ function bc07(pack) {
       ...late.slice(0, 2).map((r) => ({ text: `${r.reference} — ${r.title}: kết thúc ${r.end}`, ref: r.ref }))],
     late.length ? [`Cập nhật tiến độ hoặc kế hoạch mới cho ${late[0].reference}`] : [], lateK.status, 'medium');
   const proven = initiatives.filter((r) => r.achieved !== null && r.achieved !== undefined);
+  // Sáng kiến đã ghi hoàn thành nhưng chưa có bằng chứng (thiếu chứng từ theo dõi, có thể thiếu cả kịch bản).
+  const doneUnproven = initiatives.filter((r) => r.status === 'Hoàn thành' && (r.achieved === null || r.achieved === undefined));
+  const missingWhat = (r) => (r.planned === null || r.planned === undefined ? 'kịch bản, chứng từ theo dõi' : 'chứng từ theo dõi');
   const q3 = answer('BC07-Q3',
     proven.length
-      ? `Chỉ ${proven.map((r) => r.reference).join(', ')} đã có bằng chứng giám sát (${fmt(achievedK.value)} tCO₂e); ${fmt(unproven?.value)} tCO₂e còn lại mới là dự kiến.`
+      ? (doneUnproven.length
+        ? `Chỉ ${proven.map((r) => r.reference).join(', ')} có bằng chứng giám sát (${fmt(achievedK.value)} tCO₂e); ${doneUnproven.map((r) => r.reference).join(', ')} đã hoàn thành nhưng chưa có ${missingWhat(doneUnproven[0])}.`
+        : `Chỉ ${proven.map((r) => r.reference).join(', ')} đã có bằng chứng giám sát (${fmt(achievedK.value)} tCO₂e); ${fmt(unproven?.value)} tCO₂e còn lại mới là dự kiến.`)
       : `Chưa sáng kiến nào có bằng chứng giám sát; toàn bộ ${fmt(plannedK.value)} tCO₂e mới là dự kiến.`,
-    [{ text: `Đã có bằng chứng ${fmt(achievedK.value)} tCO₂e`, ref: 'KPI-03' }, ...(unproven ? [{ text: `Chưa có bằng chứng ${fmt(unproven.value)} tCO₂e`, ref: unproven.ref }] : [])],
-    [], proven.length ? 'watch' : 'risk', 'medium');
+    [{ text: `Đã có bằng chứng ${fmt(achievedK.value)} tCO₂e`, ref: 'KPI-03' },
+      ...proven.slice(0, 2).map((r) => ({ text: `${r.reference} — ${r.title}: ${fmt(r.achieved)} tCO₂e có bằng chứng`, ref: r.ref })),
+      ...doneUnproven.slice(0, 2).map((r) => ({ text: `${r.reference} — ${r.title}: hoàn thành, mục tiêu ${fmt(r.target)} tCO₂e, chưa có ${missingWhat(r)}`, ref: r.ref })),
+      ...(unproven ? [{ text: `Chưa có bằng chứng ${fmt(unproven.value)} tCO₂e`, ref: unproven.ref }] : [])],
+    doneUnproven.length ? [`Tải chứng từ giám sát cho ${doneUnproven[0].reference}`] : [], proven.length ? 'watch' : 'risk', 'medium');
   const q4 = answer('BC07-Q4',
     shortfall?.value
       ? `Kịch bản dự kiến còn thiếu ${fmt(shortfall.value)} tCO₂e so với mục tiêu; phần đã có bằng chứng mới đạt ${fmt(progress.value)}%.`
@@ -421,11 +463,17 @@ function bc13(pack) {
   const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
   const upper = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
   const missingDocs = docs.filter((d) => d.required === 'Cần có' && (d.status === 'Chưa tạo' || d.status === 'Chưa có'));
+  const code = (d) => (d.document.match(/\((R\d+)\)$/) || [])[1] || lower(d.document);
+  const name = (d) => lower(d.document.replace(/ \(R\d+\)$/, ''));
+  const staleDocs = docs.filter((d) => String(d.note || '').startsWith('Có thể đã cũ'));
+  const staleK = kpi(pack, 'KPI-05');
+  const staleText = staleDocs.length ? `; ${name(staleDocs[0])} có thể đã cũ` : '';
   const q1 = answer('BC13-Q1',
-    missingDocs.length ? `Bộ hồ sơ chưa đủ: mới có ${fmt(ready.value, 0)} chứng từ cần có đã sẵn sàng, còn thiếu ${lower(missingDocs[0].document)}.`
-      : `Đã có đủ chứng từ cần có; ${fmt(ready.value, 0)} chứng từ đã sẵn sàng.`,
-    [{ text: `${fmt(ready.value, 0)} chứng từ cần có đã sẵn sàng`, ref: 'KPI-01' }, ...missingDocs.slice(0, 2).map((d) => ({ text: `${d.document}: ${d.status}`, ref: d.ref }))],
-    [], ready.status, 'medium');
+    missingDocs.length ? `Bộ hồ sơ chưa đủ: ${fmt(ready.value, 0)} chứng từ sẵn sàng, còn thiếu ${missingDocs.slice(0, 3).map(code).join(', ').replace(/, ([^,]*)$/, ' và $1')}${staleText}.`
+      : `Đã có đủ chứng từ cần có; ${fmt(ready.value, 0)} chứng từ đã sẵn sàng${staleText}.`,
+    [{ text: `${fmt(ready.value, 0)} chứng từ cần có đã sẵn sàng`, ref: 'KPI-01' }, ...missingDocs.slice(0, 3).map((d) => ({ text: `${d.document}: ${lower(d.status)}`, ref: d.ref })),
+      ...(staleDocs.length ? [{ text: `${staleK.value} chứng từ có thể đã cũ`, ref: 'KPI-05' }, ...staleDocs.slice(0, 2).map((d) => ({ text: `${d.document}: ${lower(d.note)}`, ref: d.ref }))] : [])],
+    staleDocs.length ? [`Tạo lại ${name(staleDocs[0])} theo dữ liệu lô mới nhất`] : [], ready.status, 'medium');
   const diffs = checks.filter((c) => c.status === 'Lệch');
   const hsRow = checks.find((c) => c.indicator === 'Mã HS');
   const value = (v) => (v === null || v === undefined ? '—' : fmt(v, 0));
@@ -436,8 +484,9 @@ function bc13(pack) {
       ...(!diffs.length ? checks.filter((c) => c.status === 'Khớp').slice(0, 1).map((c) => ({ text: `${c.indicator}: khớp`, ref: c.ref })) : [])],
     diffs.length ? ['Đối chiếu lại số kiện trên phiếu đóng gói và vận đơn'] : [], diffs.length ? 'risk' : (hsRow?.status === 'Khớp' ? 'ok' : 'watch'), 'medium');
   const q3 = answer('BC13-Q3',
-    fields.length ? `Còn ${fields.length} trường bắt buộc thiếu, gồm ${fields.slice(0, 2).map((f) => lower(f.field)).join(' và ')}.` : 'Không còn trường bắt buộc nào bị thiếu.',
-    fields.length ? fields.slice(0, 3).map((f) => ({ text: `${f.document}: ${f.field}`, ref: f.ref })) : [{ text: 'Không thiếu trường bắt buộc', ref: 'KPI-03' }],
+    fields.length ? `Còn ${fmt(kpi(pack, 'KPI-03').value, 0)} trường bắt buộc thiếu, gồm ${fields.slice(0, 2).map((f) => lower(f.field)).join(' và ')}.` : 'Không còn trường bắt buộc nào bị thiếu.',
+    fields.length ? [{ text: `${fmt(kpi(pack, 'KPI-03').value, 0)} trường bắt buộc còn thiếu`, ref: 'KPI-03' }, ...fields.slice(0, 3).map((f) => ({ text: `${f.document}: ${f.field}`, ref: f.ref }))]
+      : [{ text: 'Không thiếu trường bắt buộc', ref: 'KPI-03' }],
     [], fields.length ? 'risk' : 'ok', 'high');
   const pending = docs.filter((d) => ['Nháp', 'Sẵn sàng, chưa phát hành', 'Bị chặn', 'Lỗi tạo file'].includes(d.status) || ['Yêu cầu sửa', 'Từ chối'].includes(d.review));
   const q4 = answer('BC13-Q4',
@@ -459,18 +508,31 @@ function bc14(pack) {
     applicable.value === null ? 'Chưa có đánh giá khả năng áp dụng cho thị trường này nên chưa biết cần lưu ý yêu cầu nào.'
       : `Có ${fmt(applicable.value, 0)} yêu cầu có khả năng áp dụng, trong đó ${fmt(specialist.value, 0)} yêu cầu cần chuyên gia xác nhận.`,
     applicable.value === null ? [{ text: 'Chưa có đánh giá khả năng áp dụng', ref: 'KPI-01' }]
-      : [{ text: `${fmt(applicable.value, 0)} yêu cầu có khả năng áp dụng`, ref: 'KPI-01' }, ...reqs.slice(0, 2).map((r) => ({ text: `${r.requirement}: ${lower(r.decision)}`, ref: r.ref }))],
+      : [{ text: `${fmt(applicable.value, 0)} yêu cầu có khả năng áp dụng`, ref: 'KPI-01' }, { text: `${fmt(specialist.value, 0)} yêu cầu cần chuyên gia xác nhận`, ref: 'KPI-02' },
+        ...reqs.filter((r) => r.decision === 'Cần chuyên gia xác nhận').map((r) => ({ text: `${r.requirement}: cần chuyên gia xác nhận`, ref: r.ref }))],
     [], applicable.value === null ? 'missing' : 'watch', 'medium');
-  const missing = docs.filter((d) => d.required === 'Bắt buộc' && /^(Chưa có|Hết hạn|Bị từ chối)/.test(d.status));
+  const absent = /^(Chưa có|Hết hạn|Bị từ chối)/;
+  const missing = docs.filter((d) => d.required === 'Bắt buộc' && absent.test(d.status));
+  const missingRec = docs.filter((d) => d.required !== 'Bắt buộc' && absent.test(d.status));
+  const present = docs.filter((d) => !absent.test(d.status));
   const q2 = answer('BC14-Q2',
-    missing.length ? `Mới có ${fmt(have.value, 0)} hồ sơ bắt buộc; còn thiếu ${lower(missing[0].document)}.` : `Đã có đủ ${fmt(have.value, 0)} hồ sơ bắt buộc trong danh mục.`,
-    [{ text: `${fmt(have.value, 0)} hồ sơ bắt buộc đã có`, ref: 'KPI-03' }, ...missing.slice(0, 2).map((d) => ({ text: `${d.document}: ${lower(d.status)}`, ref: d.ref }))],
-    [], missing.length ? 'risk' : 'ok', 'high');
+    missing.length ? `Mới có ${fmt(have.value, 0)} hồ sơ bắt buộc; còn thiếu ${lower(missing[0].document)}${missingRec.length ? ' và hồ sơ khuyến nghị' : ''}.`
+      : `Đã có đủ ${fmt(have.value, 0)} hồ sơ bắt buộc${missingRec.length ? '; còn thiếu hồ sơ khuyến nghị' : ' trong danh mục'}.`,
+    [{ text: `${fmt(have.value, 0)} hồ sơ bắt buộc đã có`, ref: 'KPI-03' },
+      ...missing.map((d) => ({ text: `Bắt buộc, còn thiếu: ${d.document} (${lower(d.status)})`, ref: d.ref })),
+      ...missingRec.map((d) => ({ text: `Khuyến nghị, còn thiếu: ${d.document}`, ref: d.ref })),
+      ...present.map((d) => ({ text: `Đã có: ${d.document} (${lower(d.status)})`, ref: d.ref }))],
+    missing.length ? [`Chuẩn bị ${lower(missing[0].document)}`] : [], missing.length ? 'risk' : (missingRec.length ? 'watch' : 'ok'), 'high');
+  // Câu 3 hỏi về quy định sắp có hiệu lực: bộ quy tắc chưa theo dõi lịch hiệu lực (ghi trong phạm vi) — tách riêng hồ sơ sắp hết hạn.
   const soon = docs.filter((d) => /^(Sắp hết hạn|Hết hạn)/.test(d.status));
+  const scopeRow = table(pack, 'PP').find((r) => r.item === 'Phạm vi & giới hạn' && /chưa có trong bộ quy tắc/.test(r.value));
+  const soonText = soon.length ? `; riêng một hồ sơ ${lower(soon[0].status.replace(/ \((.*)\)$/, ' $1'))}, cần gia hạn trước` : '';
   const q3 = answer('BC14-Q3',
-    soon.length ? `${soon[0].document} ${lower(soon[0].status)}, cần chuẩn bị bản mới trước khi giao hàng.` : 'Chưa có hồ sơ nào hết hạn hoặc sắp hết hạn.',
-    soon.length ? soon.slice(0, 2).map((d) => ({ text: `${d.document}: hiệu lực đến ${d.validTo}`, ref: d.ref })) : [{ text: 'Không có hồ sơ sắp hết hạn', ref: 'KPI-04' }],
-    [], soon.length ? 'watch' : 'ok', 'high');
+    `Bộ quy tắc chưa theo dõi quy định sắp hiệu lực${soonText}.`,
+    [scopeRow ? { text: scopeRow.value, ref: scopeRow.ref } : { text: 'Bộ quy tắc chưa có lịch hiệu lực của quy định mới', ref: 'CONTEXT' },
+      ...soon.slice(0, 2).map((d) => ({ text: `${d.document}: hiệu lực đến ${d.validTo}`, ref: d.ref }))],
+    ['Nhờ chuyên gia rà soát các quy định sắp có hiệu lực cho thị trường này', ...(soon.length ? [`Gia hạn ${lower(soon[0].document)} trước khi giao hàng`] : [])],
+    'watch', 'medium');
   const blocked = claims.filter((c) => /^Bị chặn|^Thiếu/.test(c.status));
   const ready = claims.filter((c) => /^Sẵn sàng/.test(c.status));
   const q4 = answer('BC14-Q4',
@@ -500,18 +562,32 @@ function bc08(pack) {
   const parts = table(pack, 'PHATTHAI');
   const lines = table(pack, 'HOATDONG');
   const proxies = lines.filter((l) => l.dataSource === 'Hệ số thay thế (proxy)');
+  const precursor = parts.find((p) => p.component === 'Tiền chất');
+  const byFactor = lines.some((l) => l.part === 'Tiền chất' && l.dataSource !== 'Số liệu thực tế của cơ sở') && precursor && precursor.sharePct;
   const q2 = answer('BC08-Q2',
-    `Khoảng ${fmt(total.value, 3)} tCO₂e mỗi tấn; ${proxies.length ? `có ${proxies.length} dòng dùng hệ số thay thế` : 'tính từ số liệu thực tế của cơ sở, chưa dùng giá trị mặc định'}.`,
+    byFactor ? `Khoảng ${fmt(total.value, 3)} tCO₂e/tấn; ${fmt(precursor.sharePct, 1)}% là tiền chất tính theo hệ số gói ngành, phần còn lại từ số liệu cơ sở.`
+      : `Khoảng ${fmt(total.value, 3)} tCO₂e mỗi tấn; ${proxies.length ? `có ${proxies.length} dòng dùng hệ số thay thế` : 'tính từ số liệu thực tế của cơ sở, chưa dùng giá trị mặc định'}.`,
+    // Mã đỡ "36,9%" (PHATTHAI tiền chất) và "hệ số gói ngành" (TIENCHAT) đứng ngay sau KPI-01.
     [{ text: `${fmt(total.value, 3)} tCO₂e/tấn nội hàm`, ref: 'KPI-01' },
-      ...parts.slice(0, 3).map((p) => ({ text: `${p.component}: ${fmt(p.perTonne, 3)} tCO₂e/tấn`, ref: p.ref }))],
-    [], proxies.length ? 'watch' : 'ok', 'medium');
-  const missing = table(pack, 'YEUCAU').filter((r) => r.status === 'Chưa có');
+      ...parts.slice(0, 3).filter((p) => p.component === 'Tiền chất').map((p) => ({ text: `${p.component}: ${fmt(p.perTonne, 3)} tCO₂e/tấn, ${fmt(p.sharePct, 1)}% tổng nội hàm`, ref: p.ref })),
+      ...table(pack, 'TIENCHAT').map((t) => ({ text: `${t.source}: ${t.note.charAt(0).toLowerCase()}${t.note.slice(1)}`, ref: t.ref })),
+      ...parts.slice(0, 3).filter((p) => p.component !== 'Tiền chất').map((p) => ({ text: `${p.component}: ${fmt(p.perTonne, 3)} tCO₂e/tấn`, ref: p.ref }))],
+    byFactor ? ['Đề nghị nhà cung cấp tiền chất gửi số liệu phát thải nội hàm thực tế'] : [], byFactor || proxies.length ? 'watch' : 'ok', 'medium');
+  const reqs = table(pack, 'YEUCAU');
+  const missing = reqs.filter((r) => r.status === 'Chưa có');
+  const review = reqs.filter((r) => r.status === 'Cần rà soát');
   const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const SHORT = { 'Mã CN của hàng': 'mã CN', 'Tiền chất và phát thải nội hàm của tiền chất': 'tiền chất' };
+  const reviewText = review.length ? `; ${review.map((r) => SHORT[r.item] || lower(r.item)).join(' và ')} cần rà soát` : '';
+  const key = missing.find((r) => r.item === 'Báo cáo thẩm tra độc lập') || missing[0];
   const q3 = answer('BC08-Q3',
-    missing.length ? `Còn thiếu ${missing.length} thông tin nhà nhập khẩu thường cần, quan trọng nhất là ${lower((missing.find((r) => r.item === 'Báo cáo thẩm tra độc lập') || missing[0]).item)}.`
-      : 'Đã có đủ các thông tin nhà nhập khẩu thường cần.',
-    missing.length ? missing.slice(0, 3).map((r) => ({ text: `${r.item}: chưa có`, ref: r.ref })) : [{ text: 'Không thiếu thông tin', ref: 'KPI-06' }],
-    [], missing.length ? 'risk' : 'ok', 'high');
+    missing.length ? `Còn thiếu ${missing.length} thông tin, quan trọng nhất là ${lower(key.item)}${reviewText}.`
+      : (review.length ? `Đủ thông tin cơ bản${reviewText}.` : 'Đã có đủ các thông tin nhà nhập khẩu thường cần.'),
+    [...(missing.length ? [{ text: `${missing.length} thông tin chưa có`, ref: 'KPI-06' }, { text: `${key.item}: chưa có`, ref: key.ref }] : []),
+      ...review.map((r) => ({ text: `${r.item}: cần rà soát — ${lower(r.note || '')}`.replace(/ — $/, ''), ref: r.ref })),
+      ...missing.filter((r) => r !== key).map((r) => ({ text: `${r.item}: chưa có`, ref: r.ref }))]
+      .concat(!missing.length && !review.length ? [{ text: 'Không thiếu thông tin', ref: 'KPI-06' }] : []),
+    [], missing.length ? 'risk' : (review.length ? 'watch' : 'ok'), 'high');
   return [q1, q2, q3, qualityAnswer('BC08-Q4', pack), actionAnswer('BC08-Q5', pack)];
 }
 
@@ -525,10 +601,18 @@ function bc11(pack) {
     [], top.band === 'Cao' ? 'risk' : 'watch', 'medium');
   const share = kpi(pack, 'KPI-03');
   const sources = table(pack, 'NGUONSL');
+  const noCarbon = kpi(pack, 'KPI-04');
+  const missingRow = sources.find((r) => r.tco2e === null);
+  const others = sources.filter((r) => r.tco2e !== null && r !== sources[0]);
   const q2 = answer('BC11-Q2',
-    share.value === null ? 'Chưa có số liệu carbon của nhà cung cấp nào.' : `${fmt(share.value, 1)}% phát thải chuỗi cung ứng có số liệu thật từ nhà cung cấp; còn lại là ước tính, hệ số thay thế.`,
-    sources.filter((r) => r.tco2e !== null).map((r) => ({ text: `${r.source}: ${fmt(r.tco2e, 1)} tCO₂e`, ref: r.ref })),
-    [], share.value !== null && share.value >= 80 ? 'ok' : 'watch', 'medium');
+    share.value === null ? 'Chưa có số liệu carbon của nhà cung cấp nào.'
+      : `Mới ${fmt(share.value, 1)}% phát thải có số liệu thật từ nhà cung cấp${noCarbon.value ? `; ${fmt(noCarbon.value, 0)} nhà cung cấp chưa có số liệu carbon` : '; phần còn lại là ước tính, hệ số thay thế'}.`,
+    [{ text: `${fmt(share.value, 1)}% có số liệu thật từ nhà cung cấp`, ref: 'KPI-03' },
+      ...(noCarbon.value ? [{ text: `${fmt(noCarbon.value, 0)} nhà cung cấp chưa có số liệu carbon`, ref: 'KPI-04' }] : []),
+      ...others.map((r) => ({ text: `${r.source}: ${fmt(r.tco2e, 1)} tCO₂e, ${fmt(r.sharePct, 1)}% tổng đã có`, ref: r.ref })),
+      ...(missingRow ? [{ text: `${missingRow.source}: ${fmt(missingRow.suppliers, 0)} nhà cung cấp`, ref: missingRow.ref }] : []),
+      ...(sources[0] && sources[0].tco2e !== null ? [{ text: `${sources[0].source}: ${fmt(sources[0].tco2e, 1)} tCO₂e`, ref: sources[0].ref }] : [])],
+    noCarbon.value ? ['Gửi yêu cầu số liệu carbon cho nhà cung cấp chưa có số liệu'] : [], share.value !== null && share.value >= 80 && !noCarbon.value ? 'ok' : 'watch', 'medium');
   const reqs = table(pack, 'YEUCAU').filter((r) => ['Quá hạn', 'Đang chờ', 'Đã gửi'].includes(r.status));
   const q3 = answer('BC11-Q3',
     reqs.length ? reqs.slice(0, 2).map((r) => `${r.supplier} ${r.status === 'Quá hạn' ? 'đã quá hạn gửi dữ liệu' : `${lower(r.status)}, hạn ${r.deadline}`}`).join('; ') + '.'
@@ -536,10 +620,17 @@ function bc11(pack) {
     reqs.length ? reqs.slice(0, 3).map((r) => ({ text: `${r.supplier}: ${lower(r.status)}`, ref: r.ref })) : [{ text: 'Không có yêu cầu chưa phản hồi', ref: 'KPI-05' }],
     [], reqs.some((r) => r.status === 'Quá hạn') ? 'risk' : (reqs.length ? 'watch' : 'ok'), 'high');
   const critical = rows.slice().sort((a, b) => (b.dependencyScore || 0) - (a.dependencyScore || 0))[0];
+  // Nhà cung cấp thứ hai: điểm khí hậu cao nhất trong số còn lại (ưu tiên nguồn duy nhất).
+  const exposed = rows.filter((r) => r !== critical).sort((a, b) => ((b.singleSource === 'Có') - (a.singleSource === 'Có')) || ((b.climateScore || 0) - (a.climateScore || 0)))[0];
   const q4 = answer('BC11-Q4',
-    `${critical.supplier}${critical.singleSource === 'Có' ? ` là nguồn duy nhất cho ${lower(critical.category)}` : ''}, ${fmt(critical.dependencyPct, 1)}% sản xuất phụ thuộc; điểm khí hậu ${fmt(critical.climateScore, 1)}${critical.hazards ? ` (${lower(critical.hazards)})` : ''}.`,
-    [{ text: `${critical.supplier}: điểm phụ thuộc ${fmt(critical.dependencyScore, 1)}, điểm khí hậu ${fmt(critical.climateScore, 1)}`, ref: critical.ref }],
-    critical.singleSource === 'Có' ? [`Lập kế hoạch dự phòng nguồn cung cho ${lower(critical.category)}`] : [], critical.band === 'Cao' ? 'risk' : 'watch', 'medium');
+    exposed
+      ? `Sự cố tại ${critical.supplier} (${critical.singleSource === 'Có' ? 'nguồn duy nhất, ' : ''}${fmt(critical.dependencyPct, 1)}% sản xuất) hoặc ${exposed.supplier} (điểm khí hậu ${fmt(exposed.climateScore, 1)}) ảnh hưởng nhiều nhất.`
+      : `${critical.supplier}${critical.singleSource === 'Có' ? ` là nguồn duy nhất cho ${lower(critical.category)}` : ''}, ${fmt(critical.dependencyPct, 1)}% sản xuất phụ thuộc; điểm khí hậu ${fmt(critical.climateScore, 1)}.`,
+    [{ text: `${critical.supplier}: ${critical.singleSource === 'Có' ? 'nguồn duy nhất, ' : ''}${fmt(critical.dependencyPct, 1)}% sản xuất phụ thuộc, ${critical.skus ?? '—'} mã hàng, điểm phụ thuộc ${fmt(critical.dependencyScore, 1)}, điểm khí hậu ${fmt(critical.climateScore, 1)}${critical.hazards ? ` (${lower(critical.hazards)})` : ''}`, ref: critical.ref },
+      ...(exposed ? [{ text: `${exposed.supplier}: ${exposed.singleSource === 'Có' ? 'nguồn duy nhất, ' : ''}${fmt(exposed.dependencyPct, 1)}% sản xuất phụ thuộc, ${exposed.skus ?? '—'} mã hàng, điểm khí hậu ${fmt(exposed.climateScore, 1)}${exposed.hazards ? ` (${lower(exposed.hazards)})` : ''}`, ref: exposed.ref }] : [])],
+    [...(critical.singleSource === 'Có' ? [`Lập kế hoạch dự phòng nguồn cung cho ${lower(critical.category)}`] : []),
+      ...(exposed && exposed.singleSource === 'Có' ? [`Đánh giá phương án dự phòng cho phần việc của ${exposed.supplier}`] : [])],
+    critical.band === 'Cao' ? 'risk' : 'watch', 'medium');
   return [q1, q2, q3, q4, actionAnswer('BC11-Q5', pack)];
 }
 
@@ -550,7 +641,9 @@ function bc12(pack) {
   const high = kpi(pack, 'KPI-01');
   const q1 = answer('BC12-Q1',
     `${top.location} rủi ro cao nhất, với ${lower(top.hazard)} (phơi nhiễm × tổn thương ${top.score}); có ${high.value} địa điểm ở mức cao.`,
-    [{ text: `${high.value} địa điểm rủi ro mức cao`, ref: 'KPI-01' }, ...prio.slice(0, 2).map((r) => ({ text: `${r.location}: ${lower(r.hazard)}, mức ${lower(r.band)}`, ref: r.ref }))],
+    [{ text: `${high.value} địa điểm rủi ro mức cao`, ref: 'KPI-01' },
+      ...prio.filter((r) => r.band === 'Cao').map((r) => ({ text: `${r.location}: ${lower(r.hazard)}, mức ${lower(r.band)}, phơi nhiễm × tổn thương ${r.score}`, ref: r.ref })),
+      ...(prio.some((r) => r.band === 'Cao') ? [] : [{ text: `${top.location}: ${lower(top.hazard)}, mức ${lower(top.band)}`, ref: top.ref }])],
     [], top.band === 'Cao' ? 'risk' : 'watch', 'low');
   const sources = table(pack, 'NGUON');
   const q2 = answer('BC12-Q2',
@@ -561,7 +654,8 @@ function bc12(pack) {
   const q3 = answer('BC12-Q3',
     critical.length ? `${kpi(pack, 'KPI-04').value} địa điểm vừa rủi ro cao vừa quan trọng, đứng đầu là ${critical[0].location} (${fmt(critical[0].dependencyPct, 1)}% sản xuất).`
       : 'Chưa có địa điểm nào vừa rủi ro cao vừa có mức phụ thuộc lớn.',
-    critical.length ? critical.slice(0, 3).map((r) => ({ text: `${r.location}: ${lower(r.hazard)}, ${fmt(r.dependencyPct, 1)}% sản xuất phụ thuộc`, ref: r.ref }))
+    critical.length ? [{ text: `${kpi(pack, 'KPI-04').value} địa điểm rủi ro cao và phụ thuộc lớn`, ref: 'KPI-04' },
+      ...critical.slice(0, 3).map((r) => ({ text: `${r.location}: ${lower(r.hazard)}, ${fmt(r.dependencyPct, 1)}% sản xuất phụ thuộc`, ref: r.ref }))]
       : [{ text: 'Không có địa điểm rủi ro cao và phụ thuộc lớn', ref: 'KPI-04' }],
     [], critical.length ? 'risk' : 'ok', 'low');
   return [q1, q2, q3, actionAnswer('BC12-Q4', pack)];
@@ -572,17 +666,27 @@ function bc15(pack) {
   const SEVERITY = { 'Lỗi cảm biến': 0, 'Mất kết nối': 1, 'Cảnh báo': 2 };
   const devices = table(pack, 'THIETBI');
   const problems = devices.filter((d) => SEVERITY[d.status] !== undefined).sort((a, b) => SEVERITY[a.status] - SEVERITY[b.status]);
+  const problemK = kpi(pack, 'KPI-01');
+  const deviceK = kpi(pack, 'KPI-02');
+  const short = (d) => {
+    const drift = /Lệch giờ (\d+(?:[.,]\d+)?) giây/.exec(d.issues || '');
+    if (d.status === 'Cảnh báo') return `${d.device} lệch giờ ${drift ? drift[1] : ''} giây`.replace(' lệch giờ  giây', ' cảnh báo cảm biến');
+    return `${d.device} ${lower(d.status)}${/hiệu chuẩn hết hạn/.test(d.issues || '') ? ', hiệu chuẩn hết hạn' : ''}`;
+  };
   const q1 = answer('BC15-Q1',
-    problems.length ? `${problems.slice(0, 2).map((d) => `${d.device} ${lower(d.status)}`).join(', ')}; ${problems.length} trong ${devices.length} thiết bị cần xử lý.`
+    problems.length ? `${problems.slice(0, 2).map(short).join('; ')}; ${fmt(problemK.value, 0)} trong ${fmt(deviceK.value, 0)} thiết bị cần xử lý.`
       : 'Mọi thiết bị đang hoạt động bình thường trong kỳ.',
-    problems.length ? problems.slice(0, 3).map((d) => ({ text: `${d.device}: ${lower(d.status)}`, ref: d.ref })) : [{ text: `${devices.length} thiết bị hoạt động`, ref: 'KPI-02' }],
+    problems.length ? [{ text: `${fmt(problemK.value, 0)} thiết bị đang có vấn đề`, ref: 'KPI-01' }, { text: `${fmt(deviceK.value, 0)} thiết bị đã đăng ký`, ref: 'KPI-02' },
+      ...problems.slice(0, 3).map((d) => ({ text: `${d.device} — ${lower(d.status)}: ${lower(d.issues || d.status)}`, ref: d.ref }))]
+      : [{ text: `${devices.length} thiết bị hoạt động`, ref: 'KPI-02' }],
     [], problems.some((d) => SEVERITY[d.status] < 2) ? 'risk' : (problems.length ? 'watch' : 'ok'), 'high');
   const missing = kpi(pack, 'KPI-03');
   const worst = devices.slice().sort((a, b) => (b.missingHours || 0) - (a.missingHours || 0))[0];
   const q2 = answer('BC15-Q2',
     missing.value > 0 ? `Mất ${fmt(missing.value, 1)} giờ dữ liệu đo, nhiều nhất ở ${worst.device} (${fmt(worst.missingHours, 1)} giờ); điện năng tại các điểm đo này thiếu số đo.`
       : 'Kỳ này không mất giờ dữ liệu đo nào.',
-    missing.value > 0 ? table(pack, 'MATDL').slice(0, 3).map((g) => ({ text: `${g.device}: ${fmt(g.hours, 1)} giờ, từ ${g.from}`, ref: g.ref }))
+    missing.value > 0 ? [{ text: `${fmt(missing.value, 1)} giờ mất dữ liệu đo trong kỳ`, ref: 'KPI-03' },
+      ...table(pack, 'MATDL').slice().sort((a, b) => (b.hours || 0) - (a.hours || 0)).slice(0, 3).map((g) => ({ text: `${g.device}: ${fmt(g.hours, 1)} giờ, từ ${g.from}`, ref: g.ref }))]
       : [{ text: 'Không có khoảng trống dữ liệu đo', ref: 'KPI-03' }],
     [], missing.value >= 24 ? 'risk' : (missing.value > 0 ? 'watch' : 'ok'), 'high');
   const recon = table(pack, 'DOISOAT')[0];
@@ -605,13 +709,14 @@ function sampleAssessment(definition, pack) {
   const summary = answers
     .filter((a) => a.status !== 'missing')
     .slice(0, 4)
-    .map((a) => ({ statement: a.conclusion, status: a.status, refs: [...new Set(a.evidence.map((e) => e.ref).filter(Boolean))].slice(0, 2) }));
+    // Tối đa 4 mã, giữ đúng thứ tự dẫn chứng (mã đỡ con số trong kết luận luôn đứng đầu).
+    .map((a) => ({ statement: a.conclusion, status: a.status, refs: [...new Set(a.evidence.map((e) => e.ref).filter(Boolean))].slice(0, 4) }));
   const topGaps = pack.quality.gaps.slice(0, 4);
   const repeated = (action) => topGaps.filter((g) => g.action === action).length > 1;
   const recommendations = topGaps.map((g) => ({
     // Hai khoảng trống cùng một việc cần làm: thêm tên khoảng trống để tiêu đề không lặp.
     title: repeated(g.action) ? `${g.action} — ${g.group}` : g.action, why: `${g.group} — trạng thái: ${String(g.status).toLowerCase()}.`,
-    impact: g.risk === 'Cao' ? 'high' : (g.risk === 'Thấp' ? 'low' : 'medium'), effort: 'low', horizon: '30d', refs: ['QUALITY']
+    impact: g.risk === 'Cao' ? 'high' : (g.risk === 'Thấp' ? 'low' : 'medium'), effort: 'low', horizon: '30d', refs: [gapRef(pack, g)]
   }));
   return {
     summary: summary.length >= 3 ? summary : [...summary, ...answers.slice(0, 3 - summary.length).map((a) => ({ statement: a.conclusion, status: a.status, refs: ['QUALITY'] }))],

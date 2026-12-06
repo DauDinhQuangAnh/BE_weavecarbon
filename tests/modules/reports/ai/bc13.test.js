@@ -23,8 +23,8 @@ describe('BC-13 Bộ hồ sơ lô hàng xuất khẩu', () => {
   test('document checklist for an EU shipment: required set, latest version status and review in Vietnamese; missing ones listed', () => {
     const rows = sheet(snapshot, 'DANHMUC').rows;
     expect(rows.map((r) => r.document)).toEqual([
-      'Hóa đơn thương mại (R01)', 'Phiếu đóng gói (R02)', 'Vận đơn (R03)', 'Dữ liệu tờ khai xuất khẩu VNACCS (R04)',
-      'Dữ liệu tờ khai nhập khẩu EU (R05)', 'Dữ liệu ENS / ICS2 (R06)', 'Phụ lục carbon (R03)'
+      'Hóa đơn thương mại (R01)', 'Phiếu đóng gói (R02)', 'Vận đơn của hãng vận tải (R03)', 'Dữ liệu tờ khai xuất khẩu VNACCS (R04)',
+      'Dữ liệu tờ khai nhập khẩu EU (R05)', 'Dữ liệu ENS / ICS2 (R06)', 'Phụ lục carbon kèm vận đơn (R03)'
     ]);
     expect(rows[0]).toMatchObject({ status: 'Đã phát hành', version: 2, review: 'Đã duyệt', required: 'Cần có' });
     expect(rows[1]).toMatchObject({ status: 'Sẵn sàng, chưa phát hành', review: 'Yêu cầu sửa' });

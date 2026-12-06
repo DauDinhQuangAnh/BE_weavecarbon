@@ -33,7 +33,7 @@ describe('BC-07 Lộ trình giảm phát thải', () => {
   });
 
   test('running and late initiatives (planned end before the as-of date, not completed)', () => {
-    expect(kpi(snapshot, 'KPI-05')).toMatchObject({ value: 2, unit: 'sáng kiến' });
+    expect(kpi(snapshot, 'KPI-05')).toMatchObject({ value: 1, unit: 'sáng kiến', label: 'Sáng kiến đang thực hiện' });
     expect(kpi(snapshot, 'KPI-06')).toMatchObject({ value: 1, status: 'risk' });
     expect(sheet(snapshot, 'SANGKIEN').rows.find((r) => r.reference === 'SK-01').late).toBe('Trễ hạn');
   });

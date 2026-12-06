@@ -179,7 +179,7 @@ const DEFINITIONS = [
       Q_HD
     ]),
     never: [...COMMON_NEVER, 'Khuyên mua/bán hạn ngạch hay tín chỉ', 'Nói về sở hữu, chuyển nhượng hay nộp trả hạn ngạch',
-      'Trừ hạn ngạch hay tín chỉ vào tổng phát thải đã kiểm kê'],
+      'Trừ hạn ngạch hay tín chỉ vào tổng phát thải đã kiểm kê', 'Nêu mức thiếu / thừa hạn ngạch mà không nói rõ phần tín chỉ còn là bản nháp, chưa có chứng từ hoặc khác năm báo cáo'],
     scopeNotes: [
       'Phát thải = Scope 1 + Scope 2 theo lưới điện của cơ sở, lấy từ bản kiểm kê gắn với vị thế hạn ngạch.',
       'Dự phóng "giữ tốc độ" = lũy kế ÷ số tháng đã có dữ liệu × 12. Dương = thiếu hạn ngạch, âm = thừa.',
@@ -232,7 +232,8 @@ const DEFINITIONS = [
       Q_DL,
       Q_HD
     ]),
-    never: [...COMMON_NEVER, 'Tính nghĩa vụ tài chính hay giá chứng chỉ CBAM', 'Khẳng định hàng thuộc phạm vi CBAM khi mã CN chỉ khớp tiền tố'],
+    never: [...COMMON_NEVER, 'Tính nghĩa vụ tài chính hay giá chứng chỉ CBAM', 'Khẳng định hàng thuộc phạm vi CBAM khi mã CN chỉ khớp tiền tố',
+      'Kết luận toàn bộ là số liệu thực tế hoặc "chưa dùng giá trị mặc định" khi còn tiền chất tính theo hệ số gói ngành'],
     scopeNotes: [
       'Sàng lọc phạm vi dùng bảng mã Phụ lục I có phiên bản của hệ thống; mã chỉ khớp tiền tố cần hải quan / pháp lý rà soát.',
       'Phát thải nội hàm lấy từ bản tính thí điểm của gói ngành (chưa được chuyên gia phê duyệt); phần biểu mẫu chính thức của EU sẽ làm sau.',

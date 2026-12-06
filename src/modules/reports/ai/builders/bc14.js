@@ -129,7 +129,7 @@ function build(source, params) {
       { key: 'status', header: 'Trạng thái' }, { key: 'validTo', header: 'Hiệu lực đến' }
     ], strip(dossierRows, ['state'])),
     sheet('TUYENBO', 'Tuyên bố môi trường', 'Các tuyên bố môi trường đã đăng ký cho lô hàng có sản phẩm này và trạng thái hồ sơ chứng minh.', 'Biết tuyên bố nào dùng được.', [
-      { key: 'reference', header: 'Mã' }, { key: 'text', header: 'Nội dung tuyên bố' }, { key: 'status', header: 'Trạng thái' },
+      { key: 'reference', header: 'Mã tuyên bố' }, { key: 'text', header: 'Nội dung tuyên bố' }, { key: 'status', header: 'Trạng thái' },
       { key: 'period', header: 'Thời gian dùng' }, { key: 'evidenceCount', header: 'Số bằng chứng', numFmt: '0' }
     ], strip(claimRows, ['blocked', 'notReady'])),
     gapSheet(gaps),

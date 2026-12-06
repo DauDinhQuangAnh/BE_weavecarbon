@@ -771,13 +771,13 @@ async function loadBc11(db, companyId, params) {
   const m = modelRes.rows[0] || null;
   if (!m) return { company, model: null, suppliers: [] };
   const range = periodRange(params.period);
-  const [scoreRes, requestRes, dqlRows, gaps] = await Promise.all([
+  const [scoreRes, requestRes, gaps] = await Promise.all([
     db.query(`SELECT DISTINCT ON (sr.supplier_reference) sr.supplier_reference, sr.legal_name, sr.trading_name, sr.country_code, sr.supplier_tier AS tier,
         rel.procurement_category AS category, rel.material_or_service AS material, rel.spend_percent, rel.production_dependency_percent, rel.single_source, rel.dependent_sku_count,
         c.normalized_carbon_score AS carbon_score, c.normalized_climate_score AS climate_score, c.normalized_dependency_score AS dependency_score, c.weighted_score, c.priority_band,
         c.assessment_period_start AS period_start, c.assessment_period_end AS period_end, c.review_status,
         (SELECT array_agg(DISTINCT cm.hazard_type) FROM carbon_climate_criticality_climate_members cm WHERE cm.criticality_snapshot_id = c.id AND cm.company_id = c.company_id) AS hazards,
-        cs.gross_kg_co2e, cs.source_kind, cs.data_quality_level
+        cs.gross_kg_co2e, cs.source_kind, cs.data_quality_level, (cs.evidence_document_id IS NOT NULL) AS carbon_has_evidence
       FROM carbon_climate_criticality_snapshots c
       JOIN industrial_supplier_revisions sr ON sr.id = c.supplier_revision_id AND sr.company_id = c.company_id
       LEFT JOIN industrial_supplier_relationship_revisions rel ON rel.id = c.relationship_revision_id AND rel.company_id = c.company_id
@@ -786,7 +786,6 @@ async function loadBc11(db, companyId, params) {
       ORDER BY sr.supplier_reference, c.assessment_period_end DESC, c.created_at DESC`, [companyId, m.id, ...(range || [])]),
     db.query(`SELECT supplier_name, material_supplied, required_data, deadline, status, sent_at
       FROM supplier_requests WHERE company_id = $1 ORDER BY created_at DESC LIMIT 500`, [companyId]),
-    latestDql(db, companyId),
     openGaps(db, companyId)
   ]);
   const suppliers = scoreRes.rows.map((r) => ({
@@ -796,7 +795,8 @@ async function loadBc11(db, companyId, params) {
     carbon_score: toNumber(r.carbon_score), climate_score: toNumber(r.climate_score), dependency_score: toNumber(r.dependency_score), weighted_score: toNumber(r.weighted_score),
     priority_band: r.priority_band, period_start: isoDate(r.period_start), period_end: isoDate(r.period_end), review_status: r.review_status,
     hazards: Array.isArray(r.hazards) ? r.hazards.filter(Boolean) : [],
-    carbon: r.gross_kg_co2e === null || r.gross_kg_co2e === undefined ? null : { gross_kg_co2e: toNumber(r.gross_kg_co2e), source_kind: r.source_kind, data_quality_level: r.data_quality_level }
+    carbon: r.gross_kg_co2e === null || r.gross_kg_co2e === undefined ? null : { gross_kg_co2e: toNumber(r.gross_kg_co2e), source_kind: r.source_kind,
+      data_quality_level: r.data_quality_level, data_quality_score: null, has_evidence: Boolean(r.carbon_has_evidence) }
   }));
   // Yêu cầu dữ liệu ghép với nhà cung cấp theo tên (tên giao dịch hoặc tên pháp lý), không phân biệt hoa thường.
   const byName = new Map();
@@ -810,7 +810,6 @@ async function loadBc11(db, companyId, params) {
       dependency_weight_percent: toNumber(m.dependency_weight_percent), medium_threshold: toNumber(m.medium_threshold), high_threshold: toNumber(m.high_threshold) },
     suppliers,
     requests,
-    dqlRows,
     dataGaps: gaps.filter((g) => g.current_status !== 'verified' && SUPPLIER_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
   };
 }

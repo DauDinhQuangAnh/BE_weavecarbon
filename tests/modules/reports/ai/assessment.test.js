@@ -66,6 +66,14 @@ describe('buildPrompt', () => {
     for (const q of definition.questions) expect(prompt).toContain(q.id);
     expect(prompt).toContain('"KPI-01"');
   });
+
+  test('asks for GAP-n refs on recommendations and for the refs backing every number first', () => {
+    const { pack, definition } = packFor('BC-08');
+    const prompt = buildPrompt(definition, pack);
+    expect(prompt).toMatch(/GAP-1/);
+    expect(prompt).toMatch(/mã đỡ con số.*đứng đầu/);
+    expect(prompt).toMatch(/tiền chất tính theo hệ số gói ngành/);
+  });
 });
 
 describe('guardAssessment', () => {

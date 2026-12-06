@@ -1,15 +1,16 @@
 const { getDefinition } = require('../definitions');
 const { GLOSSARY, num, round, kpi, sheet, qualityFrom, gapFromRow, gapSheet, methodSheet, formatDateVi } = require('./common');
 
+// Theo danh mục hồ sơ của hệ thống, vận đơn (do hãng vận tải phát hành) và phụ lục carbon (WeaveCarbon tạo) cùng thuộc nhóm R03.
 const DOC_LABELS = {
   commercial_invoice: 'Hóa đơn thương mại (R01)',
   packing_list: 'Phiếu đóng gói (R02)',
-  bill_of_lading: 'Vận đơn (R03)',
+  bill_of_lading: 'Vận đơn của hãng vận tải (R03)',
   vn_customs_handoff: 'Dữ liệu tờ khai xuất khẩu VNACCS (R04)',
   eu_import_handoff: 'Dữ liệu tờ khai nhập khẩu EU (R05)',
   ics2_dataset: 'Dữ liệu ENS / ICS2 (R06)',
   origin_workbook: 'Hồ sơ xuất xứ EVFTA (R07)',
-  carbon_annex: 'Phụ lục carbon (R03)'
+  carbon_annex: 'Phụ lục carbon kèm vận đơn (R03)'
 };
 const DOC_STATUS = { draft: 'Nháp', blocked: 'Bị chặn', ready: 'Sẵn sàng, chưa phát hành', issued: 'Đã phát hành', superseded: 'Đã bị thay thế', failed: 'Lỗi tạo file' };
 const CARRIER_STATUS = { received: 'Đã nhận', draft: 'Nháp', verified: 'Đã kiểm tra', superseded: 'Đã bị thay thế' };
@@ -207,4 +208,4 @@ function build(source) {
   };
 }
 
-module.exports = { build, gate, fieldLabel };
+module.exports = { build, gate, fieldLabel, DOC_LABELS };

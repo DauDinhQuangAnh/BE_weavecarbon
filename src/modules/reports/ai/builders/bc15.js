@@ -112,10 +112,28 @@ function build(source, params) {
       lastEnd, revoked, offline, status, drift, firmware: h.firmware_version || '', calibration, calibrationState, health: h };
   });
 
+  const latestFirmware = devices.map((x) => x.firmware).filter(Boolean).sort(compareVersion).pop() || null;
+  const notAcceptedOf = (x) => (x.d.packets_received === null || x.d.packets_received === undefined ? null
+    : Math.max(0, Number(x.d.packets_received) - Number(x.d.packets_accepted || 0)));
+  /** Lý do cụ thể của từng thiết bị (dùng cho câu trả lời; không tự suy ra ngoài các mốc đã nêu ở phương pháp). */
+  const issuesOf = (x) => {
+    const list = [];
+    if (x.revoked) list.push(`Đã thu hồi ngày ${formatDateVi(new Date(ms(x.d.revoked_at) + VN_OFFSET_MS).toISOString().slice(0, 10))}`);
+    if (x.status === 'Lỗi cảm biến') list.push('Báo cáo sức khỏe báo lỗi cảm biến');
+    if (x.status === 'Mất kết nối') list.push('Không có dữ liệu 24 giờ cuối kỳ');
+    if (!x.revoked && x.drift !== null && Math.abs(x.drift) > DRIFT_WARNING_SECONDS) list.push(`Lệch giờ ${x.drift} giây (ngưỡng ${DRIFT_WARNING_SECONDS} giây)`);
+    else if (!x.revoked && x.health.sensor_status === 'warning') list.push('Cảm biến báo cảnh báo');
+    if (!x.revoked && x.calibrationState === 'expired') list.push(x.calibration.replace(/^Hết hạn/, 'hiệu chuẩn hết hạn'));
+    const na = notAcceptedOf(x);
+    if (na) list.push(`${na} gói chưa chấp nhận`);
+    if (!x.revoked && latestFirmware && x.firmware && compareVersion(x.firmware, latestFirmware) < 0) list.push(`firmware cũ (${x.firmware})`);
+    const text = list.join('; ');
+    return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : '';
+  };
   const deviceRows = devices.map((x) => ({
     device: x.d.device_reference, point: x.d.point_name || x.d.point_reference, facility: x.d.facility_name || '', status: x.status, firmware: x.firmware,
     driftSeconds: x.drift, lastData: x.lastEnd ? localDateTime(new Date(x.lastEnd).toISOString()) : '', missingHours: x.missingHours,
-    received: x.d.packets_received ?? null, accepted: x.d.packets_accepted ?? null, calibration: x.calibration
+    received: x.d.packets_received ?? null, accepted: x.d.packets_accepted ?? null, notAccepted: notAcceptedOf(x), calibration: x.calibration, issues: issuesOf(x)
   }));
   const gapRows = devices.flatMap((x) => x.gaps.map(([s, e]) => ({
     device: x.d.device_reference, point: x.d.point_name || x.d.point_reference, from: localDateTime(new Date(s).toISOString()), to: localDateTime(new Date(e).toISOString()),
@@ -154,7 +172,6 @@ function build(source, params) {
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
     .map((u) => ({ device: u.device_reference, kind: KIND_LABELS[u.update_kind] || u.update_kind, target: u.target_version, stage: STAGE_LABELS[u.rollout_stage] || u.rollout_stage,
       date: formatDateVi(String(u.created_at).slice(0, 10)), reason: u.reason || '' }));
-  const latestFirmware = devices.map((x) => x.firmware).filter(Boolean).sort(compareVersion).pop() || null;
 
   const problem = devices.filter((x) => !x.revoked && x.status !== 'Hoạt động');
   const totalMissing = round(devices.reduce((a, x) => a + x.missingHours, 0), 1);
@@ -194,7 +211,8 @@ function build(source, params) {
   ].map((g, i) => ({ g, i })).sort((a, b) => ((RISK_ORDER[a.g.risk] ?? 3) - (RISK_ORDER[b.g.risk] ?? 3)) || a.i - b.i).map(({ g }) => g);
   const quality = qualityFrom({
     dqlRows: source.dqlRows || [],
-    evidencePct: coverage,
+    // Thiết bị đo không có chứng từ đính kèm: để trống; thời gian có dữ liệu đã có ở KPI-04.
+    evidencePct: null,
     verifiedPct: devices.length ? (devices.filter((x) => x.calibrationState === 'ok' || x.calibrationState === 'soon').length / devices.length) * 100 : null,
     gaps
   });
@@ -215,15 +233,16 @@ function build(source, params) {
       { key: 'device', header: 'Thiết bị' }, { key: 'point', header: 'Điểm đo' }, { key: 'facility', header: 'Cơ sở' }, { key: 'status', header: 'Tình trạng' },
       { key: 'firmware', header: 'Firmware' }, { key: 'driftSeconds', header: 'Lệch giờ (giây)', numFmt: '0.0' }, { key: 'lastData', header: 'Dữ liệu cuối' },
       { key: 'missingHours', header: 'Giờ mất dữ liệu', numFmt: '#,##0.0' }, { key: 'received', header: 'Gói đã nhận', numFmt: '#,##0' },
-      { key: 'accepted', header: 'Gói đã chấp nhận', numFmt: '#,##0' }, { key: 'calibration', header: 'Hiệu chuẩn' }
+      { key: 'accepted', header: 'Gói đã chấp nhận', numFmt: '#,##0' }, { key: 'notAccepted', header: 'Gói chưa chấp nhận', numFmt: '#,##0' },
+      { key: 'calibration', header: 'Hiệu chuẩn' }, { key: 'issues', header: 'Lý do' }
     ], deviceRows),
     sheet('MATDL', 'Mất dữ liệu đo', 'Các khoảng thời gian trong kỳ không có gói dữ liệu nào (giờ Việt Nam).', 'Biết mất dữ liệu lúc nào và ảnh hưởng số liệu nào.', [
       { key: 'device', header: 'Thiết bị' }, { key: 'point', header: 'Điểm đo' }, { key: 'from', header: 'Từ' }, { key: 'to', header: 'Đến' },
       { key: 'hours', header: 'Số giờ', numFmt: '#,##0.0' }, { key: 'affected', header: 'Ảnh hưởng' }
     ], gapRows),
     sheet('DOISOAT', 'Đối soát đồng hồ', 'Đồng hồ tổng so với tổng các đồng hồ nhánh, theo bản đối soát của hệ thống.', 'Biết các đồng hồ nhánh có phủ hết đồng hồ tổng không.', [
-      { key: 'facility', header: 'Cơ sở' }, { key: 'parent', header: 'Đồng hồ tổng' }, { key: 'unit', header: 'Đơn vị' },
-      { key: 'parentQty', header: 'Đồng hồ tổng', numFmt: '#,##0.##' }, { key: 'childQty', header: 'Tổng đồng hồ nhánh', numFmt: '#,##0.##' },
+      { key: 'facility', header: 'Cơ sở' }, { key: 'parent', header: 'Điểm đo đồng hồ tổng' }, { key: 'unit', header: 'Đơn vị' },
+      { key: 'parentQty', header: 'Chỉ số đồng hồ tổng', numFmt: '#,##0.##' }, { key: 'childQty', header: 'Tổng đồng hồ nhánh', numFmt: '#,##0.##' },
       { key: 'diffQty', header: 'Chênh lệch', numFmt: '#,##0.##' }, { key: 'diffPct', header: '% lệch', numFmt: '0.00' },
       { key: 'tolerancePct', header: 'Ngưỡng cho phép (%)', numFmt: '0.00' }, { key: 'status', header: 'Kết quả' }
     ], reconRows),

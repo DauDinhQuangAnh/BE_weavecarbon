@@ -26,6 +26,7 @@ const CATEGORY = {
 };
 const PART_LABELS = { direct: 'Trực tiếp', indirect: 'Gián tiếp (điện)', precursor: 'Tiền chất', outside: 'Ngoài ranh giới CBAM' };
 const RISK_ORDER = { Cao: 0, 'Trung bình': 1, Thấp: 2 };
+const PRECURSOR_FACTOR = 'Hệ số gói ngành (chưa có số NCC tiền chất)';
 
 /** Sàng lọc mã CN theo bảng mã Phụ lục I có phiên bản. Không bao giờ coi khớp tiền tố là chắc chắn thuộc phạm vi. */
 function screenCnCode(rawCode) {
@@ -89,7 +90,8 @@ function build(source, params) {
     { component: 'Ngoài ranh giới CBAM (không tính)', tco2e: t(kg.outside), perTonne: null, sharePct: null }
   ];
   const activityRows = lines.map((l) => ({ part: PART_LABELS[l.part], category: l.category, source: l.source, quantity: l.quantity, unit: l.unit, tco2e: t(l.kg),
-    dataSource: l.isProxy ? 'Hệ số thay thế (proxy)' : 'Số liệu thực tế của cơ sở' }));
+    // Tiền chất luôn tính theo hệ số của gói ngành: bản tính thí điểm chưa có số do nhà cung cấp tiền chất công bố.
+    dataSource: l.isProxy ? 'Hệ số thay thế (proxy)' : (l.part === 'precursor' ? PRECURSOR_FACTOR : 'Số liệu thực tế của cơ sở') }));
   const precursorRows = lines.filter((l) => l.part === 'precursor').map((l) => ({ source: l.source, quantity: l.quantity, unit: l.unit, tco2e: t(l.kg), perTonne: perTonne(l.kg),
     note: 'Tính theo hệ số của gói ngành; chưa có số do nhà cung cấp tiền chất công bố' }));
 

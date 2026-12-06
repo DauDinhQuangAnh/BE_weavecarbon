@@ -5,7 +5,7 @@ const STATUS_LABELS = { proposed: 'Đề xuất', approved_internal: 'Đã duy�
 const SCENARIO_LABELS = { baseline: 'Cơ sở', planned: 'Theo kế hoạch', conservative: 'Thận trọng', stress: 'Bất lợi' };
 const ROLE_LABELS = { baseline: 'Số liệu cơ sở', methodology: 'Phương pháp', approval: 'Phê duyệt', implementation: 'Triển khai', monitoring: 'Giám sát', verification: 'Xác minh' };
 const PROOF_ROLES = new Set(['monitoring', 'verification']);
-const RUNNING = new Set(['approved_internal', 'in_progress']);
+const RUNNING = new Set(['in_progress']);
 const RISK_ORDER = { Cao: 0, 'Trung bình': 1, Thấp: 2 };
 
 function gate(source) {
@@ -84,7 +84,11 @@ function build(source) {
   ]);
   const quality = qualityFrom({
     dqlRows: source.dqlRows || [],
-    evidencePct: active.length ? (active.filter((i) => (i.evidence_roles || []).length).length / active.length) * 100 : null,
+    // Tính trên cả sáng kiến và kịch bản: sáng kiến đã hoàn thành phải có chứng từ giám sát / xác minh; kịch bản phải có chứng từ đính kèm.
+    evidencePct: active.length + planned.length
+      ? ((active.filter((i) => (i.lifecycle_status === 'completed' ? proven(i) : (i.evidence_roles || []).length > 0)).length
+        + planned.filter((sc) => num(sc.evidence_count) > 0).length) / (active.length + planned.length)) * 100
+      : null,
     verifiedPct: active.length ? (active.filter(proven).length / active.length) * 100 : null,
     gaps
   });
@@ -94,13 +98,13 @@ function build(source) {
     kpi('KPI-02', 'Giảm dự kiến theo kịch bản', plannedTotal, 'tCO₂e', { status: shortfall ? 'watch' : 'ok' }),
     kpi('KPI-03', 'Đã hoàn thành, có bằng chứng', achieved, 'tCO₂e', { status: achieved ? 'ok' : 'watch' }),
     kpi('KPI-04', 'Tiến độ đã có bằng chứng', progressPct ?? null, '% mục tiêu', { status: progressPct === null ? 'missing' : (progressPct >= 80 ? 'ok' : (progressPct >= 40 ? 'watch' : 'risk')) }),
-    kpi('KPI-05', 'Sáng kiến đang triển khai', running, 'sáng kiến', { status: 'ok' }),
+    kpi('KPI-05', 'Sáng kiến đang thực hiện', running, 'sáng kiến', { status: 'ok' }),
     kpi('KPI-06', 'Sáng kiến trễ hạn', lateList.length, 'sáng kiến', { status: lateList.length ? 'risk' : 'ok' })
   ];
 
   const sheets = [
     sheet('SANGKIEN', 'Danh sách sáng kiến', 'Từng sáng kiến: người phụ trách, thời gian, mục tiêu, lượng giảm dự kiến, phần đã có bằng chứng.', 'Biết sáng kiến nào hiệu quả, sáng kiến nào chậm.', [
-      { key: 'reference', header: 'Mã' }, { key: 'title', header: 'Sáng kiến' }, { key: 'facility', header: 'Cơ sở' }, { key: 'owner', header: 'Phụ trách' },
+      { key: 'reference', header: 'Mã sáng kiến' }, { key: 'title', header: 'Sáng kiến' }, { key: 'facility', header: 'Cơ sở' }, { key: 'owner', header: 'Phụ trách' },
       { key: 'status', header: 'Trạng thái' }, { key: 'start', header: 'Bắt đầu' }, { key: 'end', header: 'Kết thúc' },
       { key: 'target', header: 'Mục tiêu (tCO₂e)', numFmt: '#,##0.0' }, { key: 'planned', header: 'Dự kiến (tCO₂e)', numFmt: '#,##0.0' },
       { key: 'achieved', header: 'Đã có bằng chứng (tCO₂e)', numFmt: '#,##0.0' }, { key: 'evidence', header: 'Chứng từ' }, { key: 'late', header: 'Tiến độ' }

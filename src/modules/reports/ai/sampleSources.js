@@ -454,11 +454,11 @@ function bc07Sample() {
   return {
     asOf: '2026-12-04',
     initiatives: [
-      ini('SK-01', 'Thay lò hơi dầu bằng lò hơi sinh khối', 'Xưởng nhuộm Long An', 'in_progress', 'Trần Minh (Kỹ thuật)', 60, '2026-03-01', '2026-10-31', ['baseline', 'methodology', 'approval']),
-      ini('SK-02', 'Điện mặt trời áp mái 500 kWp', 'Nhà máy may Bình Dương', 'completed', 'Lê Hoa (Cơ điện)', 280, '2026-01-15', '2026-06-30', ['baseline', 'approval', 'implementation', 'monitoring']),
-      ini('SK-03', 'Thu hồi nhiệt khí thải máy sấy', 'Xưởng nhuộm Long An', 'approved_internal', 'Trần Minh (Kỹ thuật)', 25, '2027-01-01', '2027-06-30', ['baseline', 'methodology']),
-      ini('SK-04', 'Biến tần cho máy nén khí', 'Nhà máy may Bình Dương', 'completed', 'Lê Hoa (Cơ điện)', 18, '2026-02-01', '2026-04-30', ['approval', 'implementation']),
-      ini('SK-05', 'Chuyển xe tải nội bộ sang xe điện', 'Nhà máy may Bình Dương', 'cancelled', 'Phạm Long (Hành chính)', 12, '2026-05-01', '2026-12-31', [])
+      ini('SK-01', 'Thay lò hơi dầu bằng lò hơi sinh khối', 'Xưởng nhuộm Long An', 'in_progress', 'Phòng Kỹ thuật', 60, '2026-03-01', '2026-10-31', ['baseline', 'methodology', 'approval']),
+      ini('SK-02', 'Điện mặt trời áp mái 500 kWp', 'Nhà máy may Bình Dương', 'completed', 'Bộ phận Cơ điện', 280, '2026-01-15', '2026-06-30', ['baseline', 'approval', 'implementation', 'monitoring']),
+      ini('SK-03', 'Thu hồi nhiệt khí thải máy sấy', 'Xưởng nhuộm Long An', 'approved_internal', 'Phòng Kỹ thuật', 25, '2027-01-01', '2027-06-30', ['baseline', 'methodology']),
+      ini('SK-04', 'Biến tần cho máy nén khí', 'Nhà máy may Bình Dương', 'completed', 'Bộ phận Cơ điện', 18, '2026-02-01', '2026-04-30', ['approval', 'implementation']),
+      ini('SK-05', 'Chuyển xe tải nội bộ sang xe điện', 'Nhà máy may Bình Dương', 'cancelled', 'Phòng Hành chính', 12, '2026-05-01', '2026-12-31', [])
     ],
     scenarios: [
       scn('SK-01', 'KB-01', 'planned', 74, 22, 1),
@@ -595,13 +595,13 @@ function bc11Sample() {
       medium_threshold: 40, high_threshold: 70, normalization_policy: 'min_max_0_100', rationale: 'Ưu tiên carbon vì buyer EU hỏi Scope 3.', approval_status: 'approved' },
     suppliers: [
       sup('NCC-01', 'Dệt Nam Phong', 'Vải', 'Vải cotton dệt kim', 35, 60, true, 18, [82, 64, 88, 78.4, 'high'], ['heat', 'extreme_rainfall'],
-        { gross_kg_co2e: 412000, source_kind: 'supplier_specific', data_quality_level: 'L2' }),
+        { gross_kg_co2e: 412000, source_kind: 'supplier_specific', data_quality_level: 'L4', data_quality_score: 4.1, has_evidence: true }),
       sup('NCC-02', 'Sợi Hòa Bình', 'Sợi', 'Sợi cotton chải kỹ', 22, 45, false, 12, [70, 48, 55, 58.9, 'medium'], ['drought'],
-        { gross_kg_co2e: 286000, source_kind: 'estimated', data_quality_level: 'L4' }),
+        { gross_kg_co2e: 286000, source_kind: 'estimated', data_quality_level: 'L2', data_quality_score: 2.4, has_evidence: false }),
       sup('NCC-03', 'Nhuộm Sài Gòn', 'Gia công', 'Nhuộm và hoàn tất vải', 12, 30, true, 9, [58, 81, 52, 63.1, 'medium'], ['heat', 'extreme_rainfall'],
-        { gross_kg_co2e: 145000, source_kind: 'proxy', data_quality_level: 'L5' }),
+        { gross_kg_co2e: 145000, source_kind: 'proxy', data_quality_level: 'L1', data_quality_score: 1.4, has_evidence: false }),
       sup('NCC-04', 'Bao bì Minh Phát', 'Bao bì', 'Thùng carton', 6, 10, false, 30, [25, 30, 18, 24.4, 'low'], [],
-        { gross_kg_co2e: 38000, source_kind: 'supplier_specific', data_quality_level: 'L3' }),
+        { gross_kg_co2e: 38000, source_kind: 'supplier_specific', data_quality_level: 'L3', data_quality_score: 3.3, has_evidence: true }),
       sup('NCC-05', 'Phụ liệu Á Châu', 'Phụ liệu', 'Nút, khóa kéo', 5, 8, false, 25, [15, 22, 12, 16.2, 'low'], [], null)
     ],
     requests: [
@@ -610,8 +610,6 @@ function bc11Sample() {
       { supplier_name: 'Dệt Nam Phong', material_supplied: 'Vải cotton dệt kim', required_data: ['Phát thải trên mỗi mét vải'], deadline: '2026-10-31', status: 'received', sent_at: '2026-10-01' },
       { supplier_name: 'Phụ liệu Á Châu', material_supplied: 'Nút, khóa kéo', required_data: ['Danh mục vật liệu'], deadline: '2026-11-15', status: 'received', sent_at: '2026-10-20' }
     ],
-    dqlRows: [{ subject_type: 'supplier', subject_reference: 'Dệt Nam Phong', data_quality_level: 'L2', overall_score: 2.2 },
-      { subject_type: 'supplier', subject_reference: 'Nhuộm Sài Gòn', data_quality_level: 'L5', overall_score: 4.6 }],
     dataGaps: []
   };
 }
@@ -643,7 +641,8 @@ function bc12Sample(params = {}) {
     asOf: '2026-12-04',
     scenarioKind: params.scenarioKind || 'historical',
     locations: locations.filter((l) => subjects === 'all' || (subjects === 'facilities' ? l.kind === 'facility' : l.kind === 'supplier')),
-    dqlRows: [{ subject_type: 'climate', subject_reference: 'Nhà máy may Bình Dương', data_quality_level: 'L4', overall_score: 3.8 }],
+    // Dữ liệu sàng lọc ERA5-Land ô lưới thô, chưa hiệu chỉnh tại chỗ, chưa có chuyên gia duyệt: mức L2.
+    dqlRows: [{ subject_type: 'activity', subject_reference: 'Dữ liệu khí hậu ERA5-Land (sàng lọc)', data_quality_level: 'L2', overall_score: 2.4 }],
     dataGaps: []
   };
 }

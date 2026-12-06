@@ -29,6 +29,8 @@ function gate(source, params = {}) {
 
 function build(source, params) {
   const definition = getDefinition('BC-12');
+  const withReferences = (params.scenarioKind || 'historical') === 'projection' ? definition
+    : { ...definition, references: definition.references.filter((r) => !/CMIP6/.test(r)) };
   const subjects = params.subjects || 'all';
   const locations = (source.locations || []).filter((l) => (l.assessments || []).length);
   const entries = locations.flatMap((l) => l.assessments.map((a) => ({ l, a, score: Number(a.exposure_rating) * Number(a.vulnerability_rating) })));
@@ -92,7 +94,8 @@ function build(source, params) {
   const totalPairs = locations.length * HAZARDS.length;
   const quality = qualityFrom({
     dqlRows: source.dqlRows || [],
-    evidencePct: totalPairs ? (entries.length / totalPairs) * 100 : null,
+    // Đánh giá khí hậu chưa có chứng từ đính kèm: để trống, không lấy độ phủ cặp địa điểm × hiểm họa thay cho chứng từ.
+    evidencePct: null,
     verifiedPct: entries.length ? ((entries.length - needReview.length) / entries.length) * 100 : null,
     gaps
   });
@@ -127,7 +130,8 @@ function build(source, params) {
       { key: 'uncertainty', header: 'Độ không chắc chắn' }
     ], sourceRows),
     gapSheet(gaps),
-    methodSheet(definition, [
+    // CMIP6 chỉ là khung tham chiếu khi báo cáo chạy kịch bản dự phóng.
+    methodSheet(withReferences, [
       { item: 'Loại kịch bản', value: SCENARIO_LABELS[params.scenarioKind || 'historical'] },
       { item: 'Phạm vi địa điểm', value: SUBJECT_LABELS[subjects] },
       { item: 'Mức ưu tiên', value: 'Do doanh nghiệp chấm từ phơi nhiễm và dễ tổn thương; chưa có chuyên gia duyệt.' },
@@ -148,7 +152,7 @@ function build(source, params) {
     sheets,
     quality,
     rules: { label: `Mọi kết quả: ${lowerFirst(NOTE)}.`, money: 'Không có con số thiệt hại bằng tiền.' },
-    context: { references: definition.references, scopeNotes: definition.scopeNotes, never: definition.never },
+    context: { references: withReferences.references, scopeNotes: definition.scopeNotes, never: definition.never },
     glossary: [...GLOSSARY, { term: 'Phơi nhiễm', meaning: 'Mức địa điểm chịu tác động của hiểm họa (1–5).' }, { term: 'Dễ tổn thương', meaning: 'Mức hoạt động tại địa điểm bị ảnh hưởng khi hiểm họa xảy ra (1–5).' }],
     special: { heatmap, priority: priorityRows.slice(0, 8).map(({ note, ...r }) => r) }
   };

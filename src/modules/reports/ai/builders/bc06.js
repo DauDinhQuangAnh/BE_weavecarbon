@@ -34,6 +34,10 @@ function build(source, params) {
   const authority = allocations.filter((a) => AUTHORITY.has(a.instrument_type)).reduce((t, a) => t + (num(a.quantity_tco2e) || 0), 0);
   const credits = allocations.filter((a) => a.instrument_type === 'credit_reference').reduce((t, a) => t + (num(a.quantity_tco2e) || 0), 0);
   const internal = allocations.filter((a) => a.instrument_type === 'internal_budget').reduce((t, a) => t + (num(a.quantity_tco2e) || 0), 0);
+  // Tín chỉ chưa xác nhận: còn bản nháp, chưa có chứng từ hoặc khác năm báo cáo — vẫn trừ vào vị thế nhưng phải nêu rõ.
+  const unconfirmed = allocations.filter((a) => a.instrument_type === 'credit_reference'
+    && (a.record_status === 'draft_reference' || !a.has_evidence || (a.vintage_year && Number(a.vintage_year) !== year)));
+  const unconfirmedCredits = unconfirmed.reduce((t, a) => t + (num(a.quantity_tco2e) || 0), 0);
   const hasAuthority = authority > 0;
   const gross = num(position.gross_emissions_tco2e) || 0;
   const scenarios = source.scenarios || [];
@@ -67,6 +71,11 @@ function build(source, params) {
     { item: 'Giảm dự kiến theo kịch bản', value: round(plannedReduction, 4), unit: 'tCO₂e', note: 'Kịch bản "theo kế hoạch" gắn với vị thế' },
     { item: 'Thiếu (+) / thừa (−) nếu giữ tốc độ', value: gapRunRate, unit: 'tCO₂e', note: 'Dự phóng − hạn ngạch − tín chỉ' },
     { item: 'Thiếu (+) / thừa (−) nếu đạt giảm dự kiến', value: gapWithPlan, unit: 'tCO₂e', note: 'Như trên, trừ thêm giảm dự kiến' },
+    ...(unconfirmedCredits > 0 ? [
+      { item: 'Tín chỉ chưa xác nhận (nháp / chưa có chứng từ / khác năm)', value: round(unconfirmedCredits, 4), unit: 'tCO₂e', note: unconfirmed.map((a) => a.allocation_reference).join(', ') },
+      { item: 'Thiếu (+) / thừa (−) nếu giữ tốc độ, không tính tín chỉ chưa xác nhận', value: gapRunRate === null ? null : round(gapRunRate + unconfirmedCredits, 4), unit: 'tCO₂e', note: 'Dự phóng − hạn ngạch − tín chỉ đã xác nhận' },
+      { item: 'Thiếu (+) / thừa (−) nếu đạt giảm dự kiến, không tính tín chỉ chưa xác nhận', value: gapWithPlan === null ? null : round(gapWithPlan + unconfirmedCredits, 4), unit: 'tCO₂e', note: 'Như trên, trừ thêm giảm dự kiến' }
+    ] : []),
     { item: 'Vị thế đã lập (theo dịch vụ, chưa quy cả năm)', value: num(position.projected_position_tco2e), unit: 'tCO₂e', note: `Lập ngày ${formatDateVi(position.created_at)}` }
   ];
 
@@ -113,7 +122,7 @@ function build(source, params) {
 
   const sheets = [
     sheet('VITHE', 'Vị thế hạn ngạch', 'Các bản ghi phân bổ hạn ngạch, ngân sách nội bộ và tín chỉ tham chiếu của năm.', 'Biết cơ sở được phân bổ bao nhiêu và đã có chứng từ chưa.', [
-      { key: 'reference', header: 'Mã' }, { key: 'instrument', header: 'Loại' }, { key: 'status', header: 'Trạng thái' }, { key: 'quantity', header: 'Số lượng (tCO₂e)', numFmt: '#,##0.0' },
+      { key: 'reference', header: 'Mã bản ghi' }, { key: 'instrument', header: 'Loại' }, { key: 'status', header: 'Trạng thái' }, { key: 'quantity', header: 'Số lượng (tCO₂e)', numFmt: '#,##0.0' },
       { key: 'vintage', header: 'Năm' }, { key: 'externalReference', header: 'Tham chiếu' }, { key: 'evidence', header: 'Chứng từ' }
     ], allocationRows),
     sheet('THANG', 'Phát thải theo tháng', 'Phát thải từng tháng, lũy kế và đường hạn ngạch chia đều theo tháng.', 'Xem tốc độ dùng hạn ngạch.', [
