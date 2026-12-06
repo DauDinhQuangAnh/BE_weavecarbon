@@ -482,7 +482,40 @@ function bc14(pack) {
   return [q1, q2, q3, q4, actionAnswer('BC14-Q5', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13, 'BC-14': bc14 };
+function bc08(pack) {
+  const rows = table(pack, 'PHAMVI');
+  const field = (name) => rows.find((r) => r.item === name);
+  const code = field('Mã CN');
+  const entry = field('Mục khớp trong Phụ lục I');
+  const level = field('Mức khớp');
+  const conclusion = field('Kết luận');
+  const group = field('Nhóm hàng');
+  const prefixOnly = level.value === 'Chỉ khớp tiền tố';
+  const q1 = answer('BC08-Q1',
+    prefixOnly ? `Mã CN ${code.value} chỉ khớp tiền tố ${entry.value} (${group.value.toLowerCase()}); có thể thuộc phạm vi CBAM, cần hải quan / pháp lý rà soát.`
+      : `Mã CN ${code.value} khớp mục ${entry.value} của Phụ lục I (${group.value.toLowerCase()}), thuộc phạm vi theo bảng mã.`,
+    [{ text: `Mục khớp trong Phụ lục I: ${entry.value}`, ref: entry.ref }, { text: `${level.value}: ${conclusion.value.charAt(0).toLowerCase()}${conclusion.value.slice(1)}`, ref: conclusion.ref }],
+    prefixOnly ? [`Nhờ hải quan / pháp lý xác nhận mã CN ${code.value}`] : [], prefixOnly ? 'watch' : 'ok', prefixOnly ? 'medium' : 'high');
+  const total = kpi(pack, 'KPI-01');
+  const parts = table(pack, 'PHATTHAI');
+  const lines = table(pack, 'HOATDONG');
+  const proxies = lines.filter((l) => l.dataSource === 'Hệ số thay thế (proxy)');
+  const q2 = answer('BC08-Q2',
+    `Khoảng ${fmt(total.value, 3)} tCO₂e mỗi tấn; ${proxies.length ? `có ${proxies.length} dòng dùng hệ số thay thế` : 'tính từ số liệu thực tế của cơ sở, chưa dùng giá trị mặc định'}.`,
+    [{ text: `${fmt(total.value, 3)} tCO₂e/tấn nội hàm`, ref: 'KPI-01' },
+      ...parts.slice(0, 3).map((p) => ({ text: `${p.component}: ${fmt(p.perTonne, 3)} tCO₂e/tấn`, ref: p.ref }))],
+    [], proxies.length ? 'watch' : 'ok', 'medium');
+  const missing = table(pack, 'YEUCAU').filter((r) => r.status === 'Chưa có');
+  const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const q3 = answer('BC08-Q3',
+    missing.length ? `Còn thiếu ${missing.length} thông tin nhà nhập khẩu thường cần, quan trọng nhất là ${lower((missing.find((r) => r.item === 'Báo cáo thẩm tra độc lập') || missing[0]).item)}.`
+      : 'Đã có đủ các thông tin nhà nhập khẩu thường cần.',
+    missing.length ? missing.slice(0, 3).map((r) => ({ text: `${r.item}: chưa có`, ref: r.ref })) : [{ text: 'Không thiếu thông tin', ref: 'KPI-06' }],
+    [], missing.length ? 'risk' : 'ok', 'high');
+  return [q1, q2, q3, qualityAnswer('BC08-Q4', pack), actionAnswer('BC08-Q5', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-13': bc13, 'BC-14': bc14 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

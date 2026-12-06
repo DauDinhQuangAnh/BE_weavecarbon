@@ -24,7 +24,7 @@ function changePct(value, previous) {
   return round(((value - previous) / Math.abs(previous)) * 100, 1);
 }
 
-function kpi(id, label, value, unit, { previous = null, status = null, ref = null, higherIsWorse = true } = {}) {
+function kpi(id, label, value, unit, { previous = null, status = null, ref = null, higherIsWorse = true, digits = null } = {}) {
   const cleanValue = value === null ? null : round(value);
   const cleanPrevious = previous === null ? null : round(previous);
   const pct = changePct(cleanValue, cleanPrevious);
@@ -36,7 +36,8 @@ function kpi(id, label, value, unit, { previous = null, status = null, ref = nul
     else if (higherIsWorse ? pct > 5 : pct < -5) resolved = 'watch';
     else resolved = 'ok';
   }
-  return { id, label, value: cleanValue, unit, previous: cleanPrevious, changePct: pct, status: resolved, ref: ref || id };
+  // digits: số chữ số thập phân khi hiển thị (PDF, XLSX); để trống = cách mặc định.
+  return { id, label, value: cleanValue, unit, previous: cleanPrevious, changePct: pct, status: resolved, ref: ref || id, ...(digits !== null ? { digits } : {}) };
 }
 
 /** Tạo sheet; mỗi dòng được gắn mã tham chiếu `<key>-<n>` để AI và người đọc truy ngược. */

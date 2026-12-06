@@ -17,6 +17,7 @@ const PARAMS = {
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' },
+  'BC-08': { cnCode: '72085100' },
   'BC-13': {},
   'BC-14': { market: 'EU' }
 };
@@ -36,7 +37,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -100,6 +101,18 @@ describe('renderPdf', () => {
     expect(text).toContain('Phát thải lũy kế so với hạn ngạch');
     expect(text).toContain('Hạn ngạch chia đều');
     expect(text).toContain('Sáng kiến tính vào vị thế');
+  });
+
+  test('BC-08 special page: scope screening and embedded emissions per tonne, never a financial figure', async () => {
+    const { text } = await render('BC-08');
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/Sàng lọc phạm vi/);
+    expect(flat).toMatch(/cần hải quan \/ pháp lý rà soát/);
+    expect(flat).toMatch(/Phát thải nội hàm trên mỗi tấn/);
+    expect(flat).toMatch(/0,772/);
+    // Ô KPI không làm tròn 0,297 thành 0,3 hay 0,772 thành 0,77.
+    expect(flat).not.toMatch(/(^|\s)(0,3|0,77|0,29)(\s|$)/);
+    expect(flat).not.toMatch(/EUR|€|giá chứng chỉ (là|:)/);
   });
 
   test('BC-14 special page: requirement × dossier matrix, with the specialist-confirmation caveat', async () => {

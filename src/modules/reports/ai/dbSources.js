@@ -5,6 +5,7 @@
 const { checkGate } = require('./builders');
 const { getDefinition } = require('./definitions');
 const { resolveIndustrialActivityMapping, mergeActivitySources } = require('../../shared/corporateGhgActivity');
+const { screenCnCode } = require('./builders/bc08');
 
 const MAX_ROWS = 2000;
 
@@ -699,7 +700,59 @@ async function loadBc14(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-13': loadBc13, 'BC-14': loadBc14 };
+const CBAM_GAP_PATTERN = /cbam|phụ lục i|nội hàm|embedded|tiền chất|precursor|thẩm tra|ngành|industry/i;
+
+/** 'YYYY' → cả năm; 'YYYY-Qn' → quý. */
+function periodRange(period) {
+  const m = /^(\d{4})(?:-Q([1-4]))?$/.exec(String(period || ''));
+  if (!m) return null;
+  if (!m[2]) return [`${m[1]}-01-01`, `${m[1]}-12-31`];
+  const q = Number(m[2]);
+  const pad = (n) => String(n).padStart(2, '0');
+  const endDay = [31, 30, 30, 31][q - 1];
+  return [`${m[1]}-${pad(q * 3 - 2)}-01`, `${m[1]}-${pad(q * 3)}-${endDay}`];
+}
+
+async function loadBc08(db, companyId, params) {
+  const screen = screenCnCode(params.cnCode);
+  const base = { cnCode: screen.code, importerName: params.importerName || null };
+  if (!screen.inScope || !screen.packId) return { company: null, ...base, pilot: null };
+  const range = periodRange(params.period);
+  const [company, pilotRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT ps.study_reference, ps.revision, ps.pack_id, ps.pack_version, ps.pack_approval_status, ps.period_start, ps.period_end, ps.status,
+        ps.input_snapshot, ps.result_snapshot, ps.evidence_snapshot, f.facility_reference, f.name AS facility_name, f.country_code, pr.name AS process_name, pr.process_type
+      FROM industry_pack_pilot_snapshots ps
+      LEFT JOIN industrial_facility_revisions f ON f.id = ps.facility_revision_id AND f.company_id = ps.company_id
+      LEFT JOIN industrial_process_revisions pr ON pr.id = ps.process_revision_id AND pr.company_id = ps.company_id
+      WHERE ps.company_id = $1 AND ps.pack_id = $2${range ? ' AND ps.period_start <= $4::date AND ps.period_end >= $3::date' : ''}
+      ORDER BY ps.period_end DESC, ps.created_at DESC LIMIT 1`, [companyId, screen.packId, ...(range || [])]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const row = pilotRes.rows[0] || null;
+  const result = row?.result_snapshot || {};
+  const pilot = row ? {
+    study_reference: row.study_reference, revision: row.revision, pack_id: row.pack_id, pack_version: row.pack_version, pack_approval_status: row.pack_approval_status,
+    period_start: isoDate(row.period_start), period_end: isoDate(row.period_end), status: result.status || row.status,
+    facility: { facility_reference: row.facility_reference || null, name: row.facility_name || null, country_code: row.country_code || null },
+    process: { name: row.process_name || null, process_type: row.process_type || null },
+    output_tonnes: toNumber(row.input_snapshot?.outputTonnes),
+    lines: (Array.isArray(result.lines) ? result.lines : []).map((l) => ({ category: l.category, sourceReference: l.sourceReference, activityQuantity: toNumber(l.activityQuantity),
+      activityUnit: l.activityUnit, kgCo2e: l.kgCo2e === null || l.kgCo2e === undefined ? null : toNumber(l.kgCo2e), isProxy: Boolean(l.factorSnapshot?.isProxy) })),
+    evidence: (Array.isArray(row.evidence_snapshot) ? row.evidence_snapshot : []).map((e) => ({ status: e.status }))
+  } : null;
+  return {
+    company,
+    asOf: new Date().toISOString().slice(0, 10),
+    ...base,
+    pilot,
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && CBAM_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-08': loadBc08, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-13': loadBc13, 'BC-14': loadBc14 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

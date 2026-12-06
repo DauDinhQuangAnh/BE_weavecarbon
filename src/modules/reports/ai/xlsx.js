@@ -49,11 +49,12 @@ function buildOverview(wb, definition, snapshot, meta) {
     const row = ws.getRow(r);
     row.getCell(1).value = k.label;
     row.getCell(2).value = k.value;
-    row.getCell(2).numFmt = '#,##0.00';
+    const kpiFmt = Number.isInteger(k.digits) ? `#,##0${k.digits > 0 ? `.${'0'.repeat(k.digits)}` : ''}` : '#,##0.00';
+    row.getCell(2).numFmt = kpiFmt;
     row.getCell(2).font = { bold: true };
     row.getCell(3).value = k.unit;
     row.getCell(4).value = k.previous;
-    row.getCell(4).numFmt = '#,##0.00';
+    row.getCell(4).numFmt = kpiFmt;
     row.getCell(5).value = k.changePct;
     row.getCell(5).numFmt = '+0.0;-0.0;0.0';
     row.getCell(6).value = STATUS_LABEL[k.status];

@@ -77,6 +77,16 @@ function normalizeParams(code, raw = {}) {
       const shipmentReference = String(p.shipmentReference || '').trim().slice(0, 120);
       return { value: shipmentReference ? { shipmentReference } : {} };
     }
+    case 'BC-08': {
+      const raw = String(p.cnCode ?? '').trim();
+      if (!raw) return { error: 'Mã CN là bắt buộc.' };
+      const cnCode = raw.replace(/[\s.]/g, '');
+      if (!/^\d{4,10}$/.test(cnCode)) return { error: 'Mã CN phải gồm 4–10 chữ số.' };
+      const period = String(p.period || '').trim().toUpperCase();
+      if (period && !/^\d{4}(-Q[1-4])?$/.test(period)) return { error: 'Kỳ không hợp lệ (YYYY hoặc YYYY-Qn).' };
+      const importerName = String(p.importerName || '').trim().slice(0, 120);
+      return { value: { cnCode, ...(period ? { period } : {}), ...(importerName ? { importerName } : {}) } };
+    }
     case 'BC-14': {
       const productId = String(p.productId || '').trim();
       const assessmentDate = String(p.assessmentDate || '').trim();

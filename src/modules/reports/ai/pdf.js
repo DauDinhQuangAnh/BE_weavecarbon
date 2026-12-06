@@ -308,7 +308,7 @@ function cover(l, definition, snapshot, meta) {
     const rightW = 190;
     const leftW = CW - rightW - 20;
     doc.font(F).fontSize(10.5).fillColor(C.onGreen).text(k0.label, M, y, { width: leftW, lineBreak: false, ellipsis: true });
-    const valueText = fmt(k0.value);
+    const valueText = fmt(k0.value, k0.digits);
     doc.font(FB).fontSize(46);
     const vw = doc.widthOfString(valueText);
     doc.fillColor('#FFFFFF').text(valueText, M, y + 14, { lineBreak: false });
@@ -320,7 +320,7 @@ function cover(l, definition, snapshot, meta) {
       const x = M + leftW + 20 + i * (rightW / 2);
       const w = rightW / 2 - 8;
       doc.font(F).fontSize(9).fillColor(C.onGreen).text(k.label, x, y + 14, { width: w, height: 24, ellipsis: true });
-      doc.font(FB).fontSize(19).fillColor('#FFFFFF').text(fmt(k.value), x, y + 40, { width: w, lineBreak: false, ellipsis: true });
+      doc.font(FB).fontSize(19).fillColor('#FFFFFF').text(fmt(k.value, k.digits), x, y + 40, { width: w, lineBreak: false, ellipsis: true });
       doc.font(F).fontSize(9).fillColor(C.onGreen).text(k.unit || '', x, y + 64, { width: w, lineBreak: false, ellipsis: true });
     });
   }
@@ -447,7 +447,7 @@ function summaryPage(l, snapshot, assessment) {
     const primary = i === 0;
     doc.roundedRect(x, y, cw, ch, 6).fill(primary ? C.green : C.card);
     doc.font(F).fontSize(9).fillColor(primary ? C.onGreen : C.title).text(keepTogether(k.label), x + 12, y + 10, { width: cw - 24, height: 24, ellipsis: true });
-    const value = fmt(k.value);
+    const value = fmt(k.value, k.digits);
     doc.font(FB).fontSize(21);
     const vw = doc.widthOfString(value);
     doc.fillColor(primary ? '#FFFFFF' : C.body).text(value, x + 12, y + 36, { lineBreak: false });
@@ -647,6 +647,22 @@ function specialBlock(l, snapshot) {
         { key: 'status', label: 'Trạng thái', width: 2.8, bold: true, color: claimColor }, { key: 'evidenceCount', label: 'Bằng chứng', width: 1.0, align: 'right' }
       ], sp.claims);
     }
+  } else if (code === 'BC-08') {
+    l.pageTitle('Sàng lọc phạm vi');
+    l.table([
+      { key: 'item', label: 'Nội dung', width: 2.4 },
+      { key: 'value', label: 'Kết quả', width: 5.6, bold: true, color: (v) => (v === sp.scopeLabel ? (sp.scopeLevel === 'heading' ? STATUS.ok.color : STATUS.watch.color) : C.body) }
+    ], sp.screening || []);
+    if (sp.scopeLevel === 'prefix') l.para('Mã chỉ khớp tiền tố: chưa khẳng định hàng thuộc phạm vi CBAM cho tới khi hải quan / pháp lý xác nhận.', { color: C.muted, size: 9 });
+    l.h2('Phát thải nội hàm trên mỗi tấn');
+    const t3 = (v) => fmt(v, 3);
+    l.table([
+      { key: 'component', label: 'Thành phần', width: 3.4, bold: true },
+      { key: 'tco2e', label: 'tCO₂e cả kỳ', width: 1.6, align: 'right', format: t3 },
+      { key: 'perTonne', label: 'tCO₂e/tấn', width: 1.5, align: 'right', format: t3 },
+      { key: 'sharePct', label: '% tổng nội hàm', width: 1.5, align: 'right', format: (v) => fmt(v, 1) }
+    ], sp.emissions || []);
+    l.para('Báo cáo không tính nghĩa vụ tài chính hay giá chứng chỉ CBAM.', { color: C.muted, size: 9 });
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

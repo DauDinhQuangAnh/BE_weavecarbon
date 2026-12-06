@@ -445,3 +445,40 @@ describe('BC-14 product × market loader', () => {
     expect(await loadSource(db, 'BC-14', COMPANY_ID, { market: 'EU', productId: 'p1' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_HS_CODE' });
   });
 });
+
+describe('BC-08 CBAM loader', () => {
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    industry_pack_pilot_snapshots: [{ study_reference: 'CB-1', revision: 2, pack_id: 'steel', pack_version: 'G2', pack_approval_status: 'expert_review_required',
+      period_start: '2026-01-01', period_end: '2026-06-30', status: 'specialist_review_required', facility_reference: 'NM-1', facility_name: 'Nhà máy', country_code: 'VN',
+      process_name: 'EAF', process_type: 'eaf', input_snapshot: { outputTonnes: 1000 },
+      result_snapshot: { status: 'specialist_review_required', lines: [{ category: 'fuel', sourceReference: 'Khí', activityQuantity: 10, activityUnit: 'GJ', kgCo2e: 550, factorSnapshot: { isProxy: false } }] },
+      evidence_snapshot: [{ id: 'e1', status: 'locked' }] }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('latest pilot calculation of the matching sector pack, scoped to the company, period overlapping the chosen quarter', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-08', COMPANY_ID, { cnCode: '72085100', period: '2026-Q2', importerName: 'ACME GmbH' });
+    expect(result.ok).toBe(true);
+    expect(result.source).toMatchObject({ cnCode: '72085100', importerName: 'ACME GmbH' });
+    expect(result.source.pilot).toMatchObject({ pack_id: 'steel', output_tonnes: 1000, facility: { facility_reference: 'NM-1', name: 'Nhà máy', country_code: 'VN' },
+      process: { name: 'EAF', process_type: 'eaf' }, evidence: [{ status: 'locked' }] });
+    expect(result.source.pilot.lines).toEqual([{ category: 'fuel', sourceReference: 'Khí', activityQuantity: 10, activityUnit: 'GJ', kgCo2e: 550, isProxy: false }]);
+    const call = db.calls.find((c) => /FROM industry_pack_pilot_snapshots/.test(c.sql));
+    expect(call.params).toEqual([COMPANY_ID, 'steel', '2026-04-01', '2026-06-30']);
+    for (const c of db.calls) {
+      expect(c.params[0]).toBe(COMPANY_ID);
+      expect(c.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('textiles are blocked before any pilot query; missing calculation is blocked', async () => {
+    const db = fakeDb(tables());
+    expect(await loadSource(db, 'BC-08', COMPANY_ID, { cnCode: '61091000' })).toMatchObject({ ok: false, code: 'AI_REPORT_CBAM_OUT_OF_SCOPE' });
+    expect(db.calls.some((c) => /industry_pack_pilot_snapshots/.test(c.sql))).toBe(false);
+    expect(await loadSource(fakeDb({ companies: [{ name: 'ACME' }], industry_pack_pilot_snapshots: [] }), 'BC-08', COMPANY_ID, { cnCode: '7308' }))
+      .toMatchObject({ ok: false, code: 'AI_REPORT_NO_EMBEDDED_DATA' });
+  });
+});

@@ -554,7 +554,35 @@ function bc14Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
+function bc08Sample(params = {}) {
+  const line = (category, sourceReference, activityQuantity, activityUnit, factor, isProxy = false) =>
+    ({ category, sourceReference, activityQuantity, activityUnit, kgCo2e: Math.round(activityQuantity * factor * 1000) / 1000, isProxy });
+  return {
+    asOf: '2026-12-04',
+    cnCode: params.cnCode || '72085100',
+    importerName: params.importerName || 'Nhà nhập khẩu mẫu tại EU',
+    pilot: {
+      study_reference: 'CBAM-THEP-2026-H1', revision: 2, pack_id: 'steel', pack_version: 'G2-STEEL-PILOT-1.1.0', pack_approval_status: 'expert_review_required',
+      period_start: '2026-01-01', period_end: '2026-06-30', status: 'specialist_review_required',
+      facility: { facility_reference: 'NM-THEP-01', name: 'Nhà máy thép cán nóng (mẫu)', country_code: 'VN' },
+      process: { name: 'Lò hồ quang điện và cán nóng', process_type: 'eaf' },
+      output_tonnes: 1200,
+      lines: [
+        line('process', 'Điện cực than chì và vôi trong lò hồ quang', 1200, 't', 80),
+        line('fuel', 'Khí thiên nhiên cho lò nung phôi', 2400, 'GJ', 55),
+        line('electricity', 'Điện lưới cho lò hồ quang', 540000, 'kWh', 0.6592),
+        line('material', 'Gang thỏi mua ngoài', 180, 't', 1900),
+        line('transport', 'Vận chuyển thép phế liệu về nhà máy', 12000, 't.km', 0.7)
+      ],
+      evidence: [{ status: 'locked' }, { status: 'locked' }]
+    },
+    dqlRows: [{ subject_type: 'activity', subject_reference: 'Điện năng lò hồ quang', data_quality_level: 'L3', overall_score: 3.2 },
+      { subject_type: 'activity', subject_reference: 'Gang thỏi mua ngoài', data_quality_level: 'L2', overall_score: 2.4 }],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

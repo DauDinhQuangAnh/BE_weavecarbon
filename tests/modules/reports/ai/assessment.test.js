@@ -16,6 +16,7 @@ const PARAMS = {
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' },
+  'BC-08': { cnCode: '72085100' },
   'BC-13': {},
   'BC-14': { market: 'EU' }
 };
@@ -123,7 +124,7 @@ describe('guardAssessment', () => {
 });
 
 describe('providers', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('sample provider output passes guard for %s', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('sample provider output passes guard for %s', async (code) => {
     const { pack, definition } = packFor(code);
     const result = await assess({ definition, dataPack: pack, provider: 'sample' });
     expect(result.provider).toBe('sample');

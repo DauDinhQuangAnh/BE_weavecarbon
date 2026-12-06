@@ -19,6 +19,7 @@ const PARAMS = {
   'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' },
+  'BC-08': { cnCode: '72085100' },
   'BC-13': {},
   'BC-14': { market: 'EU' }
 };

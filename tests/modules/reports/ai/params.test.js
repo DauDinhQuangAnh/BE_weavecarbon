@@ -51,3 +51,14 @@ describe('normalizeParams — BC-14', () => {
     expect(normalizeParams('BC-14', { assessmentDate: '20/11/2026' })).toEqual({ error: 'Ngày đánh giá không hợp lệ (YYYY-MM-DD).' });
   });
 });
+
+describe('normalizeParams — BC-08', () => {
+  test('CN code required (4–10 digits, spaces and dots removed); period year or quarter; importer optional', () => {
+    expect(normalizeParams('BC-08', {})).toEqual({ error: 'Mã CN là bắt buộc.' });
+    expect(normalizeParams('BC-08', { cnCode: '72' })).toEqual({ error: 'Mã CN phải gồm 4–10 chữ số.' });
+    expect(normalizeParams('BC-08', { cnCode: '7208 51.00' })).toEqual({ value: { cnCode: '72085100' } });
+    expect(normalizeParams('BC-08', { cnCode: '72085100', period: '2026-q2', importerName: ' ACME GmbH ' })).toEqual({ value: { cnCode: '72085100', period: '2026-Q2', importerName: 'ACME GmbH' } });
+    expect(normalizeParams('BC-08', { cnCode: '72085100', period: '2026' })).toEqual({ value: { cnCode: '72085100', period: '2026' } });
+    expect(normalizeParams('BC-08', { cnCode: '72085100', period: '06/2026' })).toEqual({ error: 'Kỳ không hợp lệ (YYYY hoặc YYYY-Qn).' });
+  });
+});

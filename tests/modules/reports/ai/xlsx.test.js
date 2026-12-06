@@ -24,6 +24,7 @@ describe('buildWorkbook', () => {
     ['BC-07', {}],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }],
+    ['BC-08', { cnCode: '72085100' }],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s: Tổng quan first, method sheet last, at most 8 sheets', async (code, params) => {
@@ -82,6 +83,7 @@ describe('buildWorkbook', () => {
   test.each([
     ['BC-03', { reportingYear: 2025 }],
     ['BC-10', { recipient: 'buyer' }],
+    ['BC-08', { cnCode: '72085100' }],
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }]
   ])('%s: Tổng quan carries the data-quality figures printed in the PDF (QUALITY)', async (code, params) => {
@@ -98,5 +100,15 @@ describe('buildWorkbook', () => {
     let found = false;
     ws.eachRow((row) => { if (row.getCell(1).value === 'CHẤT LƯỢNG DỮ LIỆU (mã QUALITY)') found = true; });
     expect(found).toBe(true);
+  });
+});
+
+describe('KPI number format', () => {
+  test('a KPI with 3 decimal digits keeps them in the overview sheet; others keep 2', async () => {
+    const { wb } = await workbookFor('BC-08', { cnCode: '72085100' });
+    const ws = wb.worksheets[0];
+    const formatOf = (label) => { let f = null; ws.eachRow((row) => { if (row.getCell(1).value === label) f = row.getCell(2).numFmt; }); return f; };
+    expect(formatOf('Phát thải nội hàm trên mỗi tấn')).toBe('#,##0.000');
+    expect(formatOf('Sản lượng của kỳ')).toBe('#,##0.00');
   });
 });

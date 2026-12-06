@@ -213,6 +213,34 @@ const DEFINITIONS = [
     references: ['GHG Protocol Mitigation Goal Standard', 'Nghị định 06/2022/NĐ-CP', 'Quyết định 232/QĐ-TTg']
   },
   {
+    code: 'BC-08',
+    wave: 3,
+    title: 'CBAM (chỉ hàng thuộc Phụ lục I)',
+    shortTitle: 'CBAM',
+    purpose: 'Chuẩn bị số liệu phát thải nội hàm trên mỗi tấn cho hàng thuộc Phụ lục I của CBAM (xi măng, sắt thép, nhôm, phân bón, điện, hydro) để cung cấp cho nhà nhập khẩu EU.',
+    audience: 'Xuất khẩu, phụ trách môi trường của doanh nghiệp ngành nặng — theo quý hoặc khi nhà nhập khẩu yêu cầu.',
+    subject: 'goods',
+    params: [
+      { key: 'cnCode', label: 'Mã CN của hàng', type: 'text', required: true, placeholder: '7208 51 00', help: 'Mã CN 8 chữ số. Hàng dệt may (chương 61/62) và giày dép (chương 64) không thuộc CBAM.' },
+      { key: 'period', label: 'Kỳ', type: 'text', required: false, placeholder: '2026 hoặc 2026-Q2', help: 'Để trống = bản tính thí điểm mới nhất của ngành.' },
+      { key: 'importerName', label: 'Nhà nhập khẩu EU', type: 'text', required: false, help: 'Tùy chọn, in trên bìa báo cáo.' }
+    ],
+    questions: questions('BC08', [
+      { text: 'Tóm lại, những mặt hàng nào thuộc phạm vi CBAM và vì sao?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Phát thải nội hàm trên mỗi tấn là bao nhiêu, đang dùng số thực tế hay giá trị mặc định?', basis: 'Sheet Phát thải trực tiếp và gián tiếp' },
+      { text: 'Còn thiếu dữ liệu gì mà nhà nhập khẩu EU thường yêu cầu?', basis: 'Khoảng trống dữ liệu theo danh mục yêu cầu' },
+      Q_DL,
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Tính nghĩa vụ tài chính hay giá chứng chỉ CBAM', 'Khẳng định hàng thuộc phạm vi CBAM khi mã CN chỉ khớp tiền tố'],
+    scopeNotes: [
+      'Sàng lọc phạm vi dùng bảng mã Phụ lục I có phiên bản của hệ thống; mã chỉ khớp tiền tố cần hải quan / pháp lý rà soát.',
+      'Phát thải nội hàm lấy từ bản tính thí điểm của gói ngành (chưa được chuyên gia phê duyệt); phần biểu mẫu chính thức của EU sẽ làm sau.',
+      'Báo cáo không tính nghĩa vụ tài chính hay giá chứng chỉ CBAM.'
+    ],
+    references: ['Regulation (EU) 2023/956 (CBAM)', 'Implementing Regulation (EU) 2023/1773']
+  },
+  {
     code: 'BC-09',
     title: 'Chất lượng dữ liệu & khoảng trống',
     shortTitle: 'Chất lượng dữ liệu',
