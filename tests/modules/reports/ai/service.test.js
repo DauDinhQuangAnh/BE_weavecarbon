@@ -52,6 +52,28 @@ describe('AI report service', () => {
     expect((await service.getFile(report.id, COMPANY, 'pdf')).buffer.slice(0, 4).toString()).toBe('%PDF');
   });
 
+  test.each([
+    ['BC-06', { reportingYear: 2026 }, 'Năm 2026'],
+    ['BC-07', {}, 'Tính đến 04/12/2026'],
+    ['BC-08', { cnCode: '7208 51 00' }, '01/01/2026–30/06/2026'],
+    ['BC-13', {}, 'Lô LH-2026-118'],
+    ['BC-14', {}, 'Thị trường EU · 20/11/2026']
+  ])('wave 3 %s with sample data runs end to end: completed, both files, nothing removed by the guard', async (code, params, periodLabel) => {
+    const { service } = setup();
+    const { report } = await service.createReport(COMPANY, USER, { code, params, useSample: true });
+    await service.runReport(report.id, COMPANY);
+    const after = await service.getReport(report.id, COMPANY);
+    expect(after).toMatchObject({ status: 'completed', hasXlsx: true, hasPdf: true, periodLabel, removedAnswers: 0 });
+    expect((await service.getFile(report.id, COMPANY, 'pdf')).buffer.slice(0, 4).toString()).toBe('%PDF');
+  });
+
+  test('BC-08: a textile CN code is blocked with an explanation, even with sample data, and nothing is queued', async () => {
+    const { service, queue } = setup();
+    const result = await service.createReport(COMPANY, USER, { code: 'BC-08', params: { cnCode: '61091000' }, useSample: true });
+    expect(result).toMatchObject({ blocked: true, code: 'AI_REPORT_CBAM_OUT_OF_SCOPE', message: expect.stringMatching(/dệt may/) });
+    expect(queue.tasks).toHaveLength(0);
+  });
+
   test('missing API key yields partial with xlsx', async () => {
     const { service } = setup({ runner: async () => { throw new AiUnavailableError('GEMINI_API_KEY chưa được cấu hình trên máy chủ.'); } });
     const { report } = await service.createReport(COMPANY, USER, { code: 'BC-09', params: { purpose: 'general' }, useSample: true });
