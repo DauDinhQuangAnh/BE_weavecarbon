@@ -79,3 +79,11 @@ describe('normalizeParams — BC-12', () => {
     expect(normalizeParams('BC-12', { subjects: 'x' })).toEqual({ error: 'Phạm vi địa điểm không hợp lệ.' });
   });
 });
+
+describe('normalizeParams — BC-15', () => {
+  test('period required (month or quarter); facility and device optional', () => {
+    expect(normalizeParams('BC-15', {})).toEqual({ error: 'Kỳ báo cáo là bắt buộc.' });
+    expect(normalizeParams('BC-15', { period: '2026-13' })).toEqual({ error: 'Kỳ báo cáo phải có dạng YYYY-MM (tháng) hoặc YYYY-Q1…Q4 (quý).' });
+    expect(normalizeParams('BC-15', { period: '2026-q4', facilityReference: ' CS-01 ', deviceReference: ' WN-02 ' })).toEqual({ value: { period: '2026-Q4', facilityReference: 'CS-01', deviceReference: 'WN-02' } });
+  });
+});

@@ -267,6 +267,33 @@ class Layout {
     doc.font(F).fontSize(9).fillColor(C.muted).text(note || `Cột xanh đậm là kỳ báo cáo. Đơn vị: ${unit}.`, M, top + height + 20, { width: CW });
     doc.y = top + height + 38;
   }
+
+  /** Dòng thời gian theo thiết bị: nền xám = ngoài thời gian hiệu lực, xanh = có hiệu lực, đỏ = không có dữ liệu. Phân số 0–1 của kỳ. */
+  timeline(rows) {
+    const { doc } = this;
+    const rowH = 18;
+    const labelW = 70;
+    const statusW = 92;
+    const barX = M + labelW;
+    const barW = CW - labelW - statusW - 8;
+    const statusColor = (v) => (['Mất kết nối', 'Lỗi cảm biến'].includes(v) ? STATUS.risk.color : (v === 'Cảnh báo' ? STATUS.watch.color : (v === 'Hoạt động' ? STATUS.ok.color : C.muted)));
+    this.ensure(rowH * Math.min(rows.length, 3) + 20);
+    doc.font(F).fontSize(8).fillColor(C.muted).text('Đầu kỳ', barX, doc.y, { lineBreak: false });
+    doc.text('Cuối kỳ', barX, doc.y, { width: barW, align: 'right', lineBreak: false });
+    doc.y += 12;
+    rows.forEach((r) => {
+      this.ensure(rowH);
+      const y = doc.y;
+      doc.font(FB).fontSize(9).fillColor(C.body).text(r.label, M, y + 3, { width: labelW - 6, lineBreak: false });
+      doc.rect(barX, y + 3, barW, 10).fill('#E4E9E6');
+      const [a0, a1] = r.active || [0, 0];
+      if (a1 > a0) doc.rect(barX + a0 * barW, y + 3, (a1 - a0) * barW, 10).fill('#A9C7B5');
+      (r.gaps || []).forEach(([g0, g1]) => doc.rect(barX + g0 * barW, y + 3, Math.max(1.5, (g1 - g0) * barW), 10).fill(STATUS.risk.color));
+      doc.font(FB).fontSize(8.5).fillColor(statusColor(r.status)).text(r.status || '', barX + barW + 8, y + 4, { width: statusW, lineBreak: false });
+      doc.y = y + rowH;
+    });
+    doc.y += 6;
+  }
 }
 
 // ── Bìa ──────────────────────────────────────────────────────────────
@@ -698,6 +725,18 @@ function specialBlock(l, snapshot) {
       { key: 'hazard', label: 'Hiểm họa nặng nhất', width: 1.5 }, { key: 'band', label: 'Mức', width: 1.1, bold: true, color: bandColor },
       { key: 'score', label: 'Phơi nhiễm × tổn thương', width: 1.4, align: 'right' }, { key: 'dependencyPct', label: '% sản xuất phụ thuộc', width: 1.3, align: 'right', format: (v) => fmt(v, 1) }
     ], sp.priority || []);
+  } else if (code === 'BC-15') {
+    l.pageTitle('Dòng thời gian mất dữ liệu');
+    l.para('Xanh: thời gian thiết bị còn hiệu lực trong kỳ. Đỏ: không có gói dữ liệu nào — thiếu số đo, không coi là tiêu thụ bằng 0. Xám: trước khi đăng ký hoặc sau khi thu hồi.', { color: C.muted, size: 9 });
+    l.doc.y += 4;
+    l.timeline(sp.timeline || []);
+    if ((sp.gapsTop || []).length) {
+      l.h2('Khoảng mất dữ liệu dài nhất');
+      l.table([
+        { key: 'device', label: 'Thiết bị', width: 0.9, bold: true }, { key: 'point', label: 'Điểm đo', width: 2.7 },
+        { key: 'from', label: 'Từ', width: 1.7 }, { key: 'to', label: 'Đến', width: 1.7 }, { key: 'hours', label: 'Số giờ', width: 0.9, align: 'right', format: (v) => fmt(v, 1) }
+      ], sp.gapsTop);
+    }
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

@@ -23,7 +23,8 @@ const PARAMS = {
   'BC-11': {},
   'BC-12': { scenarioKind: 'historical', subjects: 'all' },
   'BC-13': {},
-  'BC-14': { market: 'EU' }
+  'BC-14': { market: 'EU' },
+  'BC-15': { period: '2026-11' }
 };
 const COMPANY = '00000000-0000-4000-8000-000000000001';
 

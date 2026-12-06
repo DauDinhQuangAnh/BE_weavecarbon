@@ -28,7 +28,8 @@ describe('buildWorkbook', () => {
     ['BC-11', {}],
     ['BC-12', { scenarioKind: 'historical', subjects: 'all' }],
     ['BC-13', {}],
-    ['BC-14', { market: 'EU' }]
+    ['BC-14', { market: 'EU' }],
+    ['BC-15', { period: '2026-11' }]
   ])('%s: Tổng quan first, method sheet last, at most 8 sheets', async (code, params) => {
     const { wb, snapshot, buffer } = await workbookFor(code, params);
     expect(Buffer.isBuffer(buffer)).toBe(true);
@@ -89,7 +90,8 @@ describe('buildWorkbook', () => {
     ['BC-11', {}],
     ['BC-12', { scenarioKind: 'historical', subjects: 'all' }],
     ['BC-13', {}],
-    ['BC-14', { market: 'EU' }]
+    ['BC-14', { market: 'EU' }],
+    ['BC-15', { period: '2026-11' }]
   ])('%s: Tổng quan carries the data-quality figures printed in the PDF (QUALITY)', async (code, params) => {
     const { wb, snapshot } = await workbookFor(code, params);
     const ws = wb.getWorksheet('Tổng quan');

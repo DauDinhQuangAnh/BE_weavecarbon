@@ -565,3 +565,51 @@ describe('BC-12 climate risk loader', () => {
       { scenarioKind: 'historical', subjects: 'all' })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_CLIMATE_ASSESSMENT' });
   });
 });
+
+describe('BC-15 WeaveNode loader', () => {
+  const D1 = '11111111-1111-4111-8111-111111111111';
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    weavenode_update_revisions: [{ device_reference: 'WN-01', update_kind: 'firmware', target_version: '2.3.1', rollout_stage: 'canary', created_at: '2026-11-05T02:00:00.000Z', reason: 'x' }],
+    industrial_meter_reconciliation_snapshots: [{ facility_name: 'Nhà máy', parent_point: 'Tổng', period_start: '2026-10-31T17:00:00.000Z', period_end: '2026-11-30T17:00:00.000Z', unit: 'kWh',
+      parent_quantity: '100', child_quantity: '95', difference_quantity: '5', difference_percent: '5', tolerance_percent: '3', status: 'outside_tolerance' }],
+    weavenode_health_reports: [{ device_id: D1, sensor_status: 'ok', firmware_version: '2.3.1', clock_drift_seconds: '1.5', buffer_depth: 0, fault_codes: [], reported_at: '2026-11-30T16:00:00.000Z' }],
+    electricity_invoices: [{ facility_name: 'Nhà máy', billing_period: '2026-11', kwh: '120' }],
+    weavenode_packets: (sql) => (/weavenode_packet_acceptances/.test(sql)
+      ? [{ device_id: D1, month: '2026-11', received: '10', accepted: '9', quantity: '100' }]
+      : [{ device_id: D1, s: new Date('2026-10-31T17:00:00.000Z'), e: new Date('2026-11-30T17:00:00.000Z') }]),
+    weavenode_devices: [{ id: D1, device_reference: 'WN-01', registered_at: new Date('2026-03-01T00:00:00.000Z'), revoked_at: null, point_reference: 'DT-TONG', point_name: 'Tổng',
+      measurement_type: 'electricity', canonical_unit: 'kWh', sampling_interval_seconds: 900, calibration_status: 'current', calibration_due_on: '2027-06-30',
+      facility_reference: 'CS-01', facility_name: 'Nhà máy', is_child: false }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('devices with their merged coverage, counts, monthly quantity, latest health; reconciliation, invoices and updates of the period; all scoped', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-15', COMPANY_ID, { period: '2026-11' });
+    expect(result.ok).toBe(true);
+    const d = result.source.devices[0];
+    expect(d).toMatchObject({ device_reference: 'WN-01', registered_at: '2026-03-01T00:00:00.000Z', revoked_at: null, is_child: false,
+      islands: [['2026-10-31T17:00:00.000Z', '2026-11-30T17:00:00.000Z']], packets_received: 10, packets_accepted: 9, monthly: { '2026-11': 100 } });
+    expect(d.health).toMatchObject({ firmware_version: '2.3.1', clock_drift_seconds: 1.5 });
+    expect(result.source.reconciliations[0]).toMatchObject({ parent_quantity: 100, difference_percent: 5, status: 'outside_tolerance' });
+    expect(result.source.invoices).toEqual([{ facility_name: 'Nhà máy', billing_period: '2026-11', kwh: 120 }]);
+    expect(result.source.updates[0]).toMatchObject({ device_reference: 'WN-01', rollout_stage: 'canary' });
+    const islandCall = db.calls.find((c) => /FROM weavenode_packets/.test(c.sql) && !/weavenode_packet_acceptances/.test(c.sql));
+    expect(islandCall.params).toEqual([COMPANY_ID, [D1], '2026-10-31T17:00:00.000Z', '2026-11-30T17:00:00.000Z']);
+    expect(db.calls.find((c) => /FROM electricity_invoices/.test(c.sql)).params).toEqual([COMPANY_ID, ['2026-11']]);
+    for (const c of db.calls) {
+      expect(c.params[0]).toBe(COMPANY_ID);
+      expect(c.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('device and facility filters go to SQL; no device blocks', async () => {
+    const db = fakeDb(tables());
+    await loadSource(db, 'BC-15', COMPANY_ID, { period: '2026-Q4', facilityReference: 'CS-01', deviceReference: 'WN-01' });
+    expect(db.calls.find((c) => /FROM weavenode_devices d/.test(c.sql)).params).toEqual([COMPANY_ID, '2026-12-31T17:00:00.000Z', '2026-09-30T17:00:00.000Z', 'CS-01', 'WN-01']);
+    expect(await loadSource(fakeDb({ companies: [{ name: 'ACME' }], weavenode_devices: [] }), 'BC-15', COMPANY_ID, { period: '2026-11' }))
+      .toMatchObject({ ok: false, code: 'AI_REPORT_NO_WEAVENODE_DEVICE' });
+  });
+});

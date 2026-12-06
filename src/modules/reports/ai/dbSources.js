@@ -6,6 +6,7 @@ const { checkGate } = require('./builders');
 const { getDefinition } = require('./definitions');
 const { resolveIndustrialActivityMapping, mergeActivitySources } = require('../../shared/corporateGhgActivity');
 const { screenCnCode } = require('./builders/bc08');
+const { periodWindow } = require('./builders/bc15');
 
 const MAX_ROWS = 2000;
 
@@ -882,7 +883,109 @@ async function loadBc12(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-08': loadBc08, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-11': loadBc11, 'BC-12': loadBc12, 'BC-13': loadBc13, 'BC-14': loadBc14 };
+const METER_GAP_PATTERN = /weavenode|đồng hồ|meter|thiết bị|hiệu chuẩn|calibration|đo lường|measurement/i;
+
+async function loadBc15(db, companyId, params) {
+  const win = periodWindow(params.period);
+  const filters = [];
+  const args = [companyId, win.end, win.start];
+  if (params.facilityReference) { args.push(params.facilityReference); filters.push(`AND f.facility_reference = $${args.length}`); }
+  if (params.deviceReference) { args.push(params.deviceReference); filters.push(`AND d.device_reference = $${args.length}`); }
+  const [company, deviceRes] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT d.id, d.device_reference, d.created_at AS registered_at,
+        (SELECT min(e.created_at) FROM weavenode_device_events e WHERE e.company_id = d.company_id AND e.device_id = d.id AND e.event_type = 'revoked') AS revoked_at,
+        p.measurement_point_reference AS point_reference, p.metadata->>'name' AS point_name, p.measurement_type, p.canonical_unit, p.sampling_interval_seconds,
+        p.calibration_status, p.calibration_due_on, f.facility_reference, f.name AS facility_name,
+        EXISTS (SELECT 1 FROM industrial_meter_hierarchy_revisions h
+          JOIN industrial_measurement_point_revisions cp ON cp.id = h.child_measurement_point_revision_id AND cp.company_id = h.company_id
+          WHERE h.company_id = d.company_id AND cp.measurement_point_reference = p.measurement_point_reference
+            AND (h.effective_to IS NULL OR h.effective_to > $3::timestamptz)) AS is_child
+      FROM weavenode_devices d
+      LEFT JOIN industrial_measurement_point_revisions p ON p.id = d.measurement_point_revision_id AND p.company_id = d.company_id
+      LEFT JOIN industrial_facility_revisions f ON f.id = p.facility_revision_id AND f.company_id = d.company_id
+      WHERE d.company_id = $1 AND d.created_at < $2::timestamptz
+        AND NOT EXISTS (SELECT 1 FROM weavenode_device_events x WHERE x.company_id = d.company_id AND x.device_id = d.id AND x.event_type = 'revoked' AND x.created_at <= $3::timestamptz)
+        ${filters.join(' ')}
+      ORDER BY d.device_reference`, args)
+  ]);
+  const deviceRows = deviceRes.rows;
+  if (!deviceRows.length) return { company, period: params.period, devices: [] };
+  const ids = deviceRows.map((d) => d.id);
+  const iso = (v) => (v instanceof Date ? v.toISOString() : (v ? new Date(v).toISOString() : null));
+  const [islandRes, countRes, healthRes, reconRes, invoiceRes, updateRes, dqlRows, gaps] = await Promise.all([
+    // Gộp các khoảng phủ của gói dữ liệu (gaps-and-islands) ngay trong SQL.
+    db.query(`WITH pk AS (
+        SELECT device_id, greatest((payload->>'periodStart')::timestamptz, $3::timestamptz) AS s, least((payload->>'periodEnd')::timestamptz, $4::timestamptz) AS e
+        FROM weavenode_packets
+        WHERE company_id = $1 AND device_id = ANY($2::uuid[])
+          AND (payload->>'periodEnd')::timestamptz > $3::timestamptz AND (payload->>'periodStart')::timestamptz < $4::timestamptz
+      ), o AS (
+        SELECT device_id, s, e, max(e) OVER (PARTITION BY device_id ORDER BY s, e ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_end FROM pk
+      ), g AS (
+        SELECT device_id, s, e, sum(CASE WHEN prev_end IS NULL OR s > prev_end THEN 1 ELSE 0 END) OVER (PARTITION BY device_id ORDER BY s, e) AS grp FROM o
+      )
+      SELECT device_id, min(s) AS s, max(e) AS e FROM g GROUP BY device_id, grp ORDER BY device_id, min(s)`, [companyId, ids, win.start, win.end]),
+    db.query(`SELECT pk.device_id, to_char((pk.payload->>'periodStart')::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS month,
+        count(*) AS received, count(a.id) AS accepted, sum((pk.payload->>'quantity')::numeric) AS quantity
+      FROM weavenode_packets pk
+      LEFT JOIN weavenode_packet_acceptances a ON a.packet_id = pk.id AND a.company_id = pk.company_id
+      WHERE pk.company_id = $1 AND pk.device_id = ANY($2::uuid[])
+        AND (pk.payload->>'periodStart')::timestamptz >= $3::timestamptz AND (pk.payload->>'periodStart')::timestamptz < $4::timestamptz
+      GROUP BY pk.device_id, month`, [companyId, ids, win.start, win.end]),
+    db.query(`SELECT DISTINCT ON (device_id) device_id, sensor_status, firmware_version, clock_drift_seconds, buffer_depth, fault_codes, server_received_at AS reported_at
+      FROM weavenode_health_reports WHERE company_id = $1 AND device_id = ANY($2::uuid[]) AND server_received_at < $3::timestamptz
+      ORDER BY device_id, server_received_at DESC`, [companyId, ids, win.end]),
+    db.query(`SELECT DISTINCT ON (r.facility_revision_id, r.parent_measurement_point_revision_id, r.period_start) f.name AS facility_name,
+        COALESCE(pp.metadata->>'name', pp.measurement_point_reference) AS parent_point, r.period_start, r.period_end, r.canonical_unit AS unit,
+        r.parent_quantity, r.child_quantity, r.difference_quantity, r.difference_percent, r.tolerance_percent, r.status
+      FROM industrial_meter_reconciliation_snapshots r
+      JOIN industrial_facility_revisions f ON f.id = r.facility_revision_id AND f.company_id = r.company_id
+      LEFT JOIN industrial_measurement_point_revisions pp ON pp.id = r.parent_measurement_point_revision_id AND pp.company_id = r.company_id
+      WHERE r.company_id = $1 AND r.period_start < $3::timestamptz AND r.period_end > $2::timestamptz
+      ORDER BY r.facility_revision_id, r.parent_measurement_point_revision_id, r.period_start, r.created_at DESC`, [companyId, win.start, win.end]),
+    db.query(`SELECT facility_name, billing_period, kwh FROM electricity_invoices
+      WHERE company_id = $1 AND billing_period = ANY($2::text[]) AND status <> 'rejected'`, [companyId, win.months]),
+    db.query(`SELECT DISTINCT ON (u.update_reference) d.device_reference, u.update_kind, u.target_version, u.rollout_stage, u.created_at, u.reason
+      FROM weavenode_update_revisions u JOIN weavenode_devices d ON d.id = u.device_id AND d.company_id = u.company_id
+      WHERE u.company_id = $1 AND u.device_id = ANY($2::uuid[]) AND u.created_at < $3::timestamptz
+      ORDER BY u.update_reference, u.revision DESC`, [companyId, ids, win.end]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const facilityNames = new Set(deviceRows.map((d) => String(d.facility_name || '').trim().toLowerCase()).filter(Boolean));
+  const devices = deviceRows.map((d) => {
+    const counts = countRes.rows.filter((c) => c.device_id === d.id);
+    const h = healthRes.rows.find((x) => x.device_id === d.id) || null;
+    return {
+      device_reference: d.device_reference, point_reference: d.point_reference, point_name: d.point_name || null, facility_reference: d.facility_reference, facility_name: d.facility_name,
+      measurement_type: d.measurement_type, canonical_unit: d.canonical_unit, sampling_interval_seconds: d.sampling_interval_seconds === null || d.sampling_interval_seconds === undefined ? null : Number(d.sampling_interval_seconds),
+      calibration_status: d.calibration_status, calibration_due_on: isoDate(d.calibration_due_on), registered_at: iso(d.registered_at), revoked_at: iso(d.revoked_at),
+      is_child: Boolean(d.is_child),
+      islands: islandRes.rows.filter((r) => r.device_id === d.id).map((r) => [iso(r.s), iso(r.e)]),
+      packets_received: counts.reduce((a, c) => a + Number(c.received), 0), packets_accepted: counts.reduce((a, c) => a + Number(c.accepted), 0),
+      monthly: Object.fromEntries(counts.map((c) => [c.month, toNumber(c.quantity)])),
+      health: h ? { sensor_status: h.sensor_status, firmware_version: h.firmware_version, clock_drift_seconds: toNumber(h.clock_drift_seconds), buffer_depth: h.buffer_depth,
+        fault_codes: h.fault_codes || [], reported_at: iso(h.reported_at) } : null
+    };
+  });
+  return {
+    company,
+    asOf: new Date().toISOString().slice(0, 10),
+    period: params.period,
+    devices,
+    reconciliations: reconRes.rows.filter((r) => facilityNames.has(String(r.facility_name || '').trim().toLowerCase())).map((r) => ({
+      facility_name: r.facility_name, parent_point: r.parent_point, period_start: iso(r.period_start), period_end: iso(r.period_end), unit: r.unit,
+      parent_quantity: toNumber(r.parent_quantity), child_quantity: toNumber(r.child_quantity), difference_quantity: toNumber(r.difference_quantity),
+      difference_percent: toNumber(r.difference_percent), tolerance_percent: toNumber(r.tolerance_percent), status: r.status })),
+    invoices: invoiceRes.rows.map((r) => ({ facility_name: r.facility_name, billing_period: r.billing_period, kwh: toNumber(r.kwh) })),
+    updates: updateRes.rows.map((u) => ({ ...u, created_at: iso(u.created_at) })),
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && METER_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-08': loadBc08, 'BC-09': loadBc09, 'BC-10': loadBc10, 'BC-11': loadBc11, 'BC-12': loadBc12, 'BC-13': loadBc13, 'BC-14': loadBc14, 'BC-15': loadBc15 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

@@ -23,7 +23,8 @@ const PARAMS = {
   'BC-11': {},
   'BC-12': { scenarioKind: 'historical', subjects: 'all' },
   'BC-13': {},
-  'BC-14': { market: 'EU' }
+  'BC-14': { market: 'EU' },
+  'BC-15': { period: '2026-11' }
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
 

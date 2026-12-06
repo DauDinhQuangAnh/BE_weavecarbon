@@ -19,7 +19,8 @@ describe('common snapshot shape', () => {
     ['BC-11', {}],
     ['BC-12', { scenarioKind: 'historical', subjects: 'all' }],
     ['BC-13', {}],
-    ['BC-14', { market: 'EU' }]
+    ['BC-14', { market: 'EU' }],
+    ['BC-15', { period: '2026-11' }]
   ])('%s snapshot has kpis, ≤7 sheets ending with method sheet, refs on rows', (code, params) => {
     const snapshot = buildSnapshot(code, getSampleSource(code, params), params);
     expect(snapshot.meta.code).toBe(code);
@@ -29,6 +30,10 @@ describe('common snapshot shape', () => {
     expect(snapshot.kpis.length).toBeLessThanOrEqual(6);
     expect(snapshot.sheets.length).toBeLessThanOrEqual(7);
     expect(snapshot.sheets[snapshot.sheets.length - 1].name).toBe('Nguồn & phương pháp');
+    // Excel không cho hai sheet trùng tên (kể cả với sheet khoảng trống chung).
+    expect(new Set(snapshot.sheets.map((s) => s.name)).size).toBe(snapshot.sheets.length);
+    // Mã sheet đi vào mã dẫn chứng (vd. MATDL-12) trong cột hẹp của PDF: tối đa 9 ký tự để không xuống dòng.
+    expect(snapshot.sheets.filter((s) => s.key.length > 9).map((s) => s.key)).toEqual([]);
     for (const s of snapshot.sheets) {
       expect(s.name.length).toBeLessThanOrEqual(20);
       for (const row of s.rows) expect(row.ref).toMatch(/^[A-Z0-9]+-\d+$/);

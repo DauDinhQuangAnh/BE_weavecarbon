@@ -107,6 +107,14 @@ function normalizeParams(code, raw = {}) {
       if (assessmentDate && !/^\d{4}-\d{2}-\d{2}$/.test(assessmentDate)) return { error: 'Ngày đánh giá không hợp lệ (YYYY-MM-DD).' };
       return { value: { ...(productId ? { productId } : {}), market: 'EU', ...(assessmentDate ? { assessmentDate } : {}) } };
     }
+    case 'BC-15': {
+      const period = String(p.period || '').trim().toUpperCase();
+      if (!period) return { error: 'Kỳ báo cáo là bắt buộc.' };
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) && !/^\d{4}-Q[1-4]$/.test(period)) return { error: 'Kỳ báo cáo phải có dạng YYYY-MM (tháng) hoặc YYYY-Q1…Q4 (quý).' };
+      const facilityReference = String(p.facilityReference || '').trim().slice(0, 120);
+      const deviceReference = String(p.deviceReference || '').trim().slice(0, 120);
+      return { value: { period, ...(facilityReference ? { facilityReference } : {}), ...(deviceReference ? { deviceReference } : {}) } };
+    }
     default:
       return { error: 'Loại báo cáo không tồn tại.' };
   }

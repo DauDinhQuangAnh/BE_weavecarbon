@@ -567,7 +567,38 @@ function bc12(pack) {
   return [q1, q2, q3, actionAnswer('BC12-Q4', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-11': bc11, 'BC-12': bc12, 'BC-13': bc13, 'BC-14': bc14 };
+function bc15(pack) {
+  const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  const SEVERITY = { 'Lỗi cảm biến': 0, 'Mất kết nối': 1, 'Cảnh báo': 2 };
+  const devices = table(pack, 'THIETBI');
+  const problems = devices.filter((d) => SEVERITY[d.status] !== undefined).sort((a, b) => SEVERITY[a.status] - SEVERITY[b.status]);
+  const q1 = answer('BC15-Q1',
+    problems.length ? `${problems.slice(0, 2).map((d) => `${d.device} ${lower(d.status)}`).join(', ')}; ${problems.length} trong ${devices.length} thiết bị cần xử lý.`
+      : 'Mọi thiết bị đang hoạt động bình thường trong kỳ.',
+    problems.length ? problems.slice(0, 3).map((d) => ({ text: `${d.device}: ${lower(d.status)}`, ref: d.ref })) : [{ text: `${devices.length} thiết bị hoạt động`, ref: 'KPI-02' }],
+    [], problems.some((d) => SEVERITY[d.status] < 2) ? 'risk' : (problems.length ? 'watch' : 'ok'), 'high');
+  const missing = kpi(pack, 'KPI-03');
+  const worst = devices.slice().sort((a, b) => (b.missingHours || 0) - (a.missingHours || 0))[0];
+  const q2 = answer('BC15-Q2',
+    missing.value > 0 ? `Mất ${fmt(missing.value, 1)} giờ dữ liệu đo, nhiều nhất ở ${worst.device} (${fmt(worst.missingHours, 1)} giờ); điện năng tại các điểm đo này thiếu số đo.`
+      : 'Kỳ này không mất giờ dữ liệu đo nào.',
+    missing.value > 0 ? table(pack, 'MATDL').slice(0, 3).map((g) => ({ text: `${g.device}: ${fmt(g.hours, 1)} giờ, từ ${g.from}`, ref: g.ref }))
+      : [{ text: 'Không có khoảng trống dữ liệu đo', ref: 'KPI-03' }],
+    [], missing.value >= 24 ? 'risk' : (missing.value > 0 ? 'watch' : 'ok'), 'high');
+  const recon = table(pack, 'DOISOAT')[0];
+  const invoice = table(pack, 'HOADON')[0];
+  const reconText = recon ? (recon.status === 'Khớp' ? 'Tổng nhánh khớp đồng hồ tổng' : `Tổng nhánh lệch ${fmt(recon.diffPct, 2)}% so với đồng hồ tổng (ngưỡng ${fmt(recon.tolerancePct, 2)}%)`)
+    : 'Chưa có bản đối soát đồng hồ tổng – nhánh';
+  const invoiceText = !invoice ? 'chưa có hóa đơn để so' : (invoice.status === 'Đồng hồ thiếu dữ liệu' ? 'chưa so được với hóa đơn vì đồng hồ thiếu dữ liệu'
+    : (invoice.status === 'Khớp' ? 'khớp hóa đơn' : `lệch hóa đơn ${fmt(invoice.diffPct, 2)}%`));
+  const q3 = answer('BC15-Q3', `${reconText}; ${invoiceText}.`,
+    [...(recon ? [{ text: `${recon.parent}: lệch ${fmt(recon.diffPct, 2)}%, ${lower(recon.status)}`, ref: recon.ref }] : []),
+      ...(invoice ? [{ text: `Tháng ${invoice.month}: ${lower(invoice.status)}`, ref: invoice.ref }] : [])].concat(!recon && !invoice ? [{ text: 'Chưa có số liệu đối soát', ref: 'KPI-05' }] : []),
+    [], recon && recon.status === 'Vượt ngưỡng' ? 'risk' : 'watch', 'medium');
+  return [q1, q2, q3, actionAnswer('BC15-Q4', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-08': bc08, 'BC-09': bc09, 'BC-10': bc10, 'BC-11': bc11, 'BC-12': bc12, 'BC-13': bc13, 'BC-14': bc14, 'BC-15': bc15 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

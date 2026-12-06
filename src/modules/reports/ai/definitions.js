@@ -399,6 +399,32 @@ const DEFINITIONS = [
       'Quy định truy xuất nguồn gốc trong nước (Nghị định 37/2026 và 372/2026, hiệu lực 01/01/2027) chưa có trong bộ quy tắc.'
     ],
     references: ['Regulation (EU) 1007/2011', 'Regulation (EU) 2023/988 (GPSR)', 'Regulation (EC) 1907/2006 (REACH)', 'Regulation (EU) 2025/40 (PPWR)']
+  },
+  {
+    code: 'BC-15',
+    wave: 4,
+    title: 'Vận hành WeaveNode & đo lường',
+    shortTitle: 'WeaveNode',
+    purpose: 'Cho biết thiết bị đo hoạt động thế nào và dữ liệu đo tin được đến đâu: thiết bị mất kết nối, giờ mất dữ liệu, chênh giữa đồng hồ tổng và đồng hồ nhánh, chênh với hóa đơn.',
+    audience: 'Kỹ thuật, phụ trách năng lượng — hằng tháng.',
+    subject: 'facility',
+    params: [
+      { key: 'period', label: 'Kỳ báo cáo', type: 'period', required: true, help: 'Tháng (YYYY-MM) hoặc quý (YYYY-Q1…Q4), theo giờ Việt Nam.' },
+      { key: 'facilityReference', label: 'Cơ sở', type: 'text', required: false, placeholder: 'CS-01', help: 'Mã cơ sở; để trống = mọi cơ sở có WeaveNode.' },
+      { key: 'deviceReference', label: 'Thiết bị', type: 'text', required: false, placeholder: 'WN-01', help: 'Mã thiết bị; để trống = mọi thiết bị.' }
+    ],
+    questions: questions('BC15', [
+      { text: 'Tóm lại, thiết bị nào đang có vấn đề?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Kỳ này mất bao nhiêu giờ dữ liệu đo, và ảnh hưởng đến số liệu nào?', basis: 'Sheet Mất dữ liệu đo' },
+      { text: 'Tổng các đồng hồ nhánh có khớp với đồng hồ tổng và hóa đơn điện không?', basis: 'Sheet Đối soát đồng hồ + Đồng hồ và hóa đơn' },
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Coi khoảng thời gian không có dữ liệu là tiêu thụ bằng 0'],
+    scopeNotes: [
+      'Giờ mất dữ liệu tính trong thời gian thiết bị còn hiệu lực (từ lúc đăng ký đến lúc thu hồi), theo giờ Việt Nam.',
+      'Đồng hồ so với hóa đơn: chỉ so đồng hồ tổng điện năng với hóa đơn điện cùng tên cơ sở và tháng; tháng có giờ mất dữ liệu không kết luận lệch.'
+    ],
+    references: ['GHG Protocol — dữ liệu đo trực tiếp', 'Hồ sơ hiệu chuẩn thiết bị đo']
   }
 ].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', wave: 1, ...definition }));
 

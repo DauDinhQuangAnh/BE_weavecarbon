@@ -648,7 +648,45 @@ function bc12Sample(params = {}) {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-11': bc11Sample, 'BC-12': bc12Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample };
+function bc15Sample(params = {}) {
+  const period = params.period || '2026-11';
+  const START = '2026-10-31T17:00:00.000Z';
+  const END = '2026-11-30T17:00:00.000Z';
+  const device = (device_reference, point_reference, point_name, extra) => ({
+    device_reference, point_reference, point_name, facility_reference: 'CS-01', facility_name: 'Nhà máy may Bình Dương', measurement_type: 'electricity', canonical_unit: 'kWh',
+    sampling_interval_seconds: 900, calibration_status: 'current', calibration_due_on: '2027-06-30', registered_at: '2026-03-01T00:00:00.000Z', revoked_at: null,
+    is_child: true, packets_received: 0, packets_accepted: 0, health: null, monthly: {}, islands: [], ...extra
+  });
+  return {
+    asOf: '2026-12-04',
+    period,
+    devices: [
+      device('WN-01', 'DT-TONG', 'Đồng hồ tổng xưởng may', { is_child: false, packets_received: 2856, packets_accepted: 2856, monthly: { '2026-11': 182400 },
+        islands: [[START, '2026-11-12T02:00:00.000Z'], ['2026-11-12T08:00:00.000Z', END]],
+        health: { sensor_status: 'ok', firmware_version: '2.3.1', clock_drift_seconds: 1.2, buffer_depth: 0, fault_codes: [], reported_at: '2026-11-30T16:45:00.000Z' } }),
+      device('WN-02', 'DT-MAY', 'Đồng hồ nhánh dây chuyền may', { packets_received: 2736, packets_accepted: 2736, monthly: { '2026-11': 118200 },
+        islands: [[START, '2026-11-20T00:00:00.000Z'], ['2026-11-21T12:00:00.000Z', END]],
+        health: { sensor_status: 'warning', firmware_version: '2.3.1', clock_drift_seconds: 95, buffer_depth: 12, fault_codes: ['CLOCK_DRIFT'], reported_at: '2026-11-30T16:40:00.000Z' } }),
+      device('WN-03', 'DT-KHI', 'Đồng hồ nhánh máy nén khí', { calibration_status: 'expired', calibration_due_on: '2026-10-31', packets_received: 2656, packets_accepted: 2600, monthly: { '2026-11': 51600 },
+        islands: [[START, '2026-11-28T09:00:00.000Z']],
+        health: { sensor_status: 'ok', firmware_version: '2.2.0', clock_drift_seconds: 3, buffer_depth: 0, fault_codes: [], reported_at: '2026-11-28T08:55:00.000Z' } }),
+      device('WN-04', 'DT-DEN', 'Đồng hồ nhánh chiếu sáng', { revoked_at: '2026-11-15T03:00:00.000Z', calibration_status: 'not_applicable', calibration_due_on: null,
+        packets_received: 1384, packets_accepted: 1384, monthly: { '2026-11': 4100 }, islands: [[START, '2026-11-15T03:00:00.000Z']],
+        health: { sensor_status: 'ok', firmware_version: '2.3.1', clock_drift_seconds: 0.8, buffer_depth: 0, fault_codes: [], reported_at: '2026-11-15T02:50:00.000Z' } })
+    ],
+    reconciliations: [{ facility_name: 'Nhà máy may Bình Dương', parent_point: 'Đồng hồ tổng xưởng may', period_start: START, period_end: END, unit: 'kWh',
+      parent_quantity: 182400, child_quantity: 173900, difference_quantity: 8500, difference_percent: 4.66, tolerance_percent: 3, status: 'outside_tolerance' }],
+    invoices: [{ facility_name: 'Nhà máy may Bình Dương', billing_period: '2026-11', kwh: 188900 }],
+    updates: [
+      { device_reference: 'WN-03', update_kind: 'firmware', target_version: '2.3.1', rollout_stage: 'canary', created_at: '2026-11-05T02:00:00.000Z', reason: 'Sửa lỗi mất kết nối khi mạng yếu' },
+      { device_reference: 'WN-02', update_kind: 'configuration', target_version: 'cfg-7', rollout_stage: 'production', created_at: '2026-11-18T02:00:00.000Z', reason: 'Đổi chu kỳ gửi về 15 phút' }
+    ],
+    dqlRows: [{ subject_type: 'activity', subject_reference: 'Điện năng xưởng may', data_quality_level: 'L2', overall_score: 2.1 }],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-08': bc08Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample, 'BC-11': bc11Sample, 'BC-12': bc12Sample, 'BC-13': bc13Sample, 'BC-14': bc14Sample, 'BC-15': bc15Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

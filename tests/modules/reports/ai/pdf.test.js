@@ -21,7 +21,8 @@ const PARAMS = {
   'BC-11': {},
   'BC-12': { scenarioKind: 'historical', subjects: 'all' },
   'BC-13': {},
-  'BC-14': { market: 'EU' }
+  'BC-14': { market: 'EU' },
+  'BC-15': { period: '2026-11' }
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
 
@@ -39,7 +40,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14', 'BC-15'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -135,6 +136,16 @@ describe('renderPdf', () => {
     expect(flat).toMatch(/Mưa cực đoan/);
     expect(flat).toMatch(/sàng lọc ban đầu/i);
     expect(flat).toMatch(/Danh sách ưu tiên/);
+  });
+
+  test('BC-15 special page: data-loss timeline per device, never calling a gap zero consumption', async () => {
+    const { text } = await render('BC-15');
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/Dòng thời gian mất dữ liệu/);
+    expect(flat).toMatch(/WN-03/);
+    expect(flat).toMatch(/Mất kết nối/);
+    expect(flat).toMatch(/không coi là tiêu thụ bằng 0/);
+    expect(flat).toMatch(/Khoảng mất dữ liệu dài nhất/);
   });
 
   test('BC-14 special page: requirement × dossier matrix, with the specialist-confirmation caveat', async () => {
