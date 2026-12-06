@@ -73,6 +73,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-03',
+    wave: 2,
     title: 'Kiểm kê khí nhà kính cấp doanh nghiệp',
     shortTitle: 'Kiểm kê KNK doanh nghiệp',
     purpose: 'Bức tranh phát thải cả năm của toàn doanh nghiệp theo GHG Protocol / ISO 14064-1, phục vụ buyer, báo cáo ESG và chuẩn bị thẩm tra.',
@@ -109,7 +110,7 @@ const DEFINITIONS = [
     subject: 'product',
     params: [
       { key: 'mode', label: 'Chế độ', type: 'select', required: true, options: [{ value: 'single', label: 'Một sản phẩm' }, { value: 'portfolio', label: 'Danh mục sản phẩm' }] },
-      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = sản phẩm phát thải cao nhất.' }
+      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = sản phẩm phát thải cao nhất.', emptyLabel: 'Sản phẩm phát thải cao nhất' }
     ],
     questions: questions('BC04', [
       { text: 'Tóm lại, sản phẩm này phát thải bao nhiêu trên mỗi đơn vị, giai đoạn nào chiếm nhiều nhất?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
@@ -133,6 +134,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-05',
+    wave: 2,
     title: 'Carbon theo lô hàng',
     shortTitle: 'Carbon lô hàng',
     purpose: 'Phát thải gắn với một lô hàng xuất khẩu (sản xuất + vận chuyển), để gửi kèm cho khách hàng hoặc đối chiếu nội bộ.',
@@ -188,13 +190,14 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-10',
+    wave: 2,
     title: 'Gói bằng chứng (cho buyer / bên xác minh)',
     shortTitle: 'Gói bằng chứng',
     purpose: 'Rà soát mức sẵn sàng của gói bằng chứng trước khi gửi buyer hoặc bên xác minh: số liệu, chứng từ, hệ số, lịch sử rà soát.',
     audience: 'Phụ trách ESG; người nhận là buyer hoặc bên thẩm tra — mỗi lần chuẩn bị gửi gói.',
     subject: 'evidence_bundle',
     params: [
-      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = gói bằng chứng hoàn tất gần nhất.' },
+      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = gói bằng chứng hoàn tất gần nhất.', emptyLabel: 'Gói bằng chứng hoàn tất gần nhất' },
       { key: 'recipient', label: 'Người nhận', type: 'select', required: true,
         options: [{ value: 'buyer', label: 'Buyer (khách hàng)' }, { value: 'verifier', label: 'Bên xác minh / thẩm tra' }] }
     ],
@@ -214,7 +217,7 @@ const DEFINITIONS = [
     ],
     references: ['ISO 14067:2018', 'ISO 14064-3:2019 (xác minh)', 'GHG Protocol Product Standard']
   }
-].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', ...definition }));
+].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', wave: 1, ...definition }));
 
 const BY_CODE = new Map(DEFINITIONS.map((definition) => [definition.code, definition]));
 
@@ -229,7 +232,7 @@ function getDefinition(code) {
 /** Dạng công khai cho API/FE: tham số + câu hỏi, không gồm quy tắc nội bộ cho AI. */
 function publicDefinitions() {
   return listDefinitions().map((d) => ({
-    code: d.code, title: d.title, shortTitle: d.shortTitle, purpose: d.purpose, audience: d.audience, version: d.version,
+    code: d.code, title: d.title, shortTitle: d.shortTitle, purpose: d.purpose, audience: d.audience, version: d.version, wave: d.wave,
     params: d.params, questions: d.questions.map(({ id, text }) => ({ id, text })), scopeNotes: d.scopeNotes
   }));
 }

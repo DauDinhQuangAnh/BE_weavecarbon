@@ -80,4 +80,12 @@ describe('publicDefinitions', () => {
     expect(Object.keys(list[0].questions[0]).sort()).toEqual(['id', 'text']);
     expect(list[0]).not.toHaveProperty('never');
   });
+
+  test('exposes the rollout wave and the empty-choice label of product pickers', () => {
+    const byCode = Object.fromEntries(publicDefinitions().map((d) => [d.code, d]));
+    expect(['BC-01', 'BC-02', 'BC-04', 'BC-09'].map((c) => byCode[c].wave)).toEqual([1, 1, 1, 1]);
+    expect(['BC-03', 'BC-05', 'BC-10'].map((c) => byCode[c].wave)).toEqual([2, 2, 2]);
+    expect(byCode['BC-04'].params.find((p) => p.type === 'product').emptyLabel).toBe('Sản phẩm phát thải cao nhất');
+    expect(byCode['BC-10'].params.find((p) => p.type === 'product').emptyLabel).toBe('Gói bằng chứng hoàn tất gần nhất');
+  });
 });

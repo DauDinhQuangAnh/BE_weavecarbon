@@ -39,6 +39,19 @@ describe('AI report service', () => {
     expect(report).not.toHaveProperty('snapshot');
   });
 
+  test.each([
+    ['BC-03', { reportingYear: 2025 }, 'Năm 2025'],
+    ['BC-05', { includeTransport: 'yes' }, 'Lô LH-2026-118'],
+    ['BC-10', { recipient: 'verifier' }, 'Gói lần 2 · gửi bên xác minh']
+  ])('wave 2 %s with sample data runs end to end: completed, both files, nothing removed by the guard', async (code, params, periodLabel) => {
+    const { service } = setup();
+    const { report } = await service.createReport(COMPANY, USER, { code, params, useSample: true });
+    await service.runReport(report.id, COMPANY);
+    const after = await service.getReport(report.id, COMPANY);
+    expect(after).toMatchObject({ status: 'completed', hasXlsx: true, hasPdf: true, periodLabel, removedAnswers: 0 });
+    expect((await service.getFile(report.id, COMPANY, 'pdf')).buffer.slice(0, 4).toString()).toBe('%PDF');
+  });
+
   test('missing API key yields partial with xlsx', async () => {
     const { service } = setup({ runner: async () => { throw new AiUnavailableError('GEMINI_API_KEY chưa được cấu hình trên máy chủ.'); } });
     const { report } = await service.createReport(COMPANY, USER, { code: 'BC-09', params: { purpose: 'general' }, useSample: true });
