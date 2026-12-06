@@ -443,7 +443,7 @@ function summaryPage(l, snapshot, assessment) {
   const refW = 74;
   const textW = CW - 74 - refW - 8;
   items.forEach((s, i) => {
-    const refs = (s.refs || []).slice(0, 2).join(', ');
+    const refs = (s.refs || []).slice(0, 4).join(', ');
     doc.font(F).fontSize(10.5);
     const textH = doc.heightOfString(s.statement, { width: textW });
     // Cột mã dẫn chứng có thể xuống 2 dòng: chiều cao hàng lấy theo cột cao hơn để đường kẻ không cắt chữ.

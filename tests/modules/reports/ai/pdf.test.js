@@ -148,6 +148,12 @@ describe('renderPdf', () => {
     expect(flat).toMatch(/Khoảng mất dữ liệu dài nhất/);
   });
 
+  test('Bức tranh chung in đủ mã dẫn chứng của từng ý (tối đa 4), không cắt mã đang trích', async () => {
+    const { text } = await render('BC-15');
+    const overview = text.slice(text.indexOf('Bức tranh chung'), text.indexOf('Chỉ số chính'));
+    for (const ref of ['KPI-01', 'KPI-02', 'THIETBI-3', 'THIETBI-2', 'KPI-03', 'MATDL-3']) expect(overview).toContain(ref);
+  });
+
   test('BC-14 special page: requirement × dossier matrix, with the specialist-confirmation caveat', async () => {
     const { text } = await render('BC-14');
     const flat = text.replace(/\s+/g, ' ');
