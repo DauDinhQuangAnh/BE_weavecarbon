@@ -55,6 +55,8 @@ function normalizeParams(code, raw = {}) {
       const includeTransport = p.includeTransport === 'no' ? 'no' : 'yes';
       return { value: { ...(shipmentReference ? { shipmentReference } : {}), includeTransport } };
     }
+    case 'BC-07':
+      return { value: {} };
     case 'BC-09': {
       const purpose = ['general', 'mau06', 'pcf', 'buyer'].includes(p.purpose) ? p.purpose : 'general';
       const asOf = String(p.asOf || '').trim();

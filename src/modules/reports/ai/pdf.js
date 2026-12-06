@@ -569,6 +569,19 @@ function specialBlock(l, snapshot) {
       { key: 'request', label: 'Bên nhận cần', width: 3 }, { key: 'status', label: 'Trạng thái', width: 1.3, bold: true, color },
       { key: 'note', label: 'Ghi chú', width: 4.2 }
     ], sp.requests || []);
+  } else if (code === 'BC-07') {
+    l.pageTitle('Lộ trình giảm phát thải');
+    l.hbars(sp.pathway || [], { unit: 'tCO₂e', maxItems: 3 });
+    l.para('Phát thải cơ sở và sau giảm của các kịch bản "theo kế hoạch"; mức mục tiêu = phát thải cơ sở trừ tổng mục tiêu giảm.', { color: C.muted, size: 9, after: 8 });
+    l.h2('Tiến độ sáng kiến');
+    const dash = (v) => (v === null || v === undefined ? '—' : fmt(v, 1));
+    l.table([
+      { key: 'reference', label: 'Mã', width: 0.8 }, { key: 'title', label: 'Sáng kiến', width: 3 }, { key: 'status', label: 'Trạng thái', width: 1.5 },
+      { key: 'end', label: 'Kết thúc', width: 1.2 }, { key: 'target', label: 'Mục tiêu', width: 1.1, align: 'right', format: dash },
+      { key: 'planned', label: 'Dự kiến', width: 1.1, align: 'right', format: dash }, { key: 'achieved', label: 'Có bằng chứng', width: 1.3, align: 'right', format: dash },
+      { key: 'late', label: 'Tiến độ', width: 1, bold: true, color: (v) => (v ? STATUS.risk.color : C.body) }
+    ], sp.initiatives || []);
+    l.para('Đơn vị: tCO₂e.', { color: C.muted, size: 9 });
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

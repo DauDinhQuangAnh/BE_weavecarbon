@@ -163,6 +163,31 @@ const DEFINITIONS = [
     references: ['GHG Protocol Product Standard', 'ISO 14083:2023 (phát thải vận tải)', 'GLEC Framework v3']
   },
   {
+    code: 'BC-07',
+    wave: 3,
+    title: 'Lộ trình giảm phát thải',
+    shortTitle: 'Giảm phát thải',
+    purpose: 'Theo dõi các sáng kiến giảm phát thải: tiến độ, lượng giảm dự kiến so với phần đã hoàn thành và đã có bằng chứng.',
+    audience: 'Ban giám đốc, phụ trách ESG — theo quý hoặc năm.',
+    subject: 'company',
+    params: [],
+    questions: questions('BC07', [
+      { text: 'Tóm lại, doanh nghiệp có đang đi đúng hướng để đạt mục tiêu giảm phát thải không?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Sáng kiến nào giảm được nhiều nhất, sáng kiến nào đang chậm?', basis: 'Sheet Danh sách sáng kiến' },
+      { text: 'Phần giảm nào đã có bằng chứng, phần nào mới là dự kiến?', basis: 'Trạng thái bằng chứng của sáng kiến' },
+      { text: 'Còn cách mục tiêu bao xa?', basis: 'Sheet So với mục tiêu' },
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Tính chi phí đầu tư hay thời gian hoàn vốn khi không có dữ liệu chi phí',
+      'Gộp lượng giảm dự kiến với lượng đã đạt', 'Trừ lượng giảm của sáng kiến vào tổng phát thải đã kiểm kê'],
+    scopeNotes: [
+      'Mục tiêu = tổng mục tiêu giảm của các sáng kiến còn hiệu lực (không tính sáng kiến đã hủy); dùng bản mới nhất của mỗi sáng kiến và kịch bản.',
+      'Giảm dự kiến = tổng lượng giảm của các kịch bản "theo kế hoạch"; kịch bản thận trọng / bất lợi chỉ để tham khảo.',
+      '"Đã hoàn thành, có bằng chứng" = lượng giảm theo kịch bản của sáng kiến đã hoàn thành và có chứng từ giám sát hoặc xác minh — chưa phải số đo thực tế.'
+    ],
+    references: ['GHG Protocol Mitigation Goal Standard', 'Nghị định 06/2022/NĐ-CP', 'Quyết định 232/QĐ-TTg']
+  },
+  {
     code: 'BC-09',
     title: 'Chất lượng dữ liệu & khoảng trống',
     shortTitle: 'Chất lượng dữ liệu',

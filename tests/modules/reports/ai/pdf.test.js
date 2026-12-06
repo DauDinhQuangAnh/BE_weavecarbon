@@ -13,6 +13,7 @@ const PARAMS = {
   'BC-03': { reportingYear: 2025 },
   'BC-04': { mode: 'single' },
   'BC-05': { includeTransport: 'yes' },
+  'BC-07': {},
   'BC-09': { purpose: 'general', asOf: '2026-12-04' },
   'BC-10': { recipient: 'buyer' }
 };
@@ -32,7 +33,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-07', 'BC-09', 'BC-10'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -89,6 +90,14 @@ describe('renderPdf', () => {
     expect(text).toContain('Số PCF khớp lần tính mới nhất');
     // Cụm cấm chỉ được xuất hiện trong mục "Báo cáo này không…" ở cuối, không ở phần đánh giá.
     expect(text.split('Phạm vi & phương pháp')[0]).not.toMatch(/đạt chuẩn thẩm tra|đủ điều kiện được chấp nhận/);
+  });
+
+  test('BC-07 special page: pathway to target and initiative progress table', async () => {
+    const { text } = await render('BC-07');
+    expect(text).toContain('Lộ trình giảm phát thải');
+    expect(text).toContain('Mức nếu đạt mục tiêu');
+    expect(text).toContain('Tiến độ sáng kiến');
+    expect(text).toContain('Trễ hạn');
   });
 
   test('real data PDF has no DEMO mark', async () => {

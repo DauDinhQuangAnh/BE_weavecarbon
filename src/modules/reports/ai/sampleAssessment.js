@@ -343,7 +343,47 @@ function bc10(pack) {
   return [q1, q2, q3, q4, q5];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-09': bc09, 'BC-10': bc10 };
+function bc07(pack) {
+  const target = kpi(pack, 'KPI-01');
+  const plannedK = kpi(pack, 'KPI-02');
+  const achievedK = kpi(pack, 'KPI-03');
+  const progress = kpi(pack, 'KPI-04');
+  const lateK = kpi(pack, 'KPI-06');
+  const rows = table(pack, 'MUCTIEU');
+  const row = (item) => rows.find((r) => r.item === item);
+  const shortfall = row('Kịch bản dự kiến còn thiếu so với mục tiêu');
+  const unproven = row('Phần dự kiến chưa có bằng chứng');
+  const initiatives = table(pack, 'SANGKIEN').filter((r) => r.status !== 'Đã hủy');
+  const top = initiatives.filter((r) => r.planned !== null && r.planned !== undefined).reduce((a, b) => (!a || b.planned > a.planned ? b : a), null);
+  const late = initiatives.filter((r) => r.late);
+
+  const q1 = answer('BC07-Q1',
+    `Đã có bằng chứng cho ${fmt(progress.value)}% mục tiêu; ${shortfall?.value ? `kịch bản dự kiến còn thiếu ${fmt(shortfall.value)} tCO₂e so với mục tiêu` : 'kịch bản dự kiến đã đủ mục tiêu'}.`,
+    [{ text: `Mục tiêu ${fmt(target.value)} tCO₂e`, ref: 'KPI-01' }, { text: `Đã có bằng chứng ${fmt(achievedK.value)} tCO₂e`, ref: 'KPI-03' },
+      ...(shortfall ? [{ text: `Còn thiếu ${fmt(shortfall.value)} tCO₂e`, ref: shortfall.ref }] : [])],
+    [], progress.status === 'ok' && !shortfall?.value ? 'ok' : 'watch', 'medium');
+  const q2 = answer('BC07-Q2',
+    `${top ? `${top.reference} giảm nhiều nhất (${fmt(top.planned)} tCO₂e dự kiến)` : 'Chưa có sáng kiến nào có kịch bản'}${late.length ? `; ${late.map((r) => r.reference).join(', ')} đang trễ hạn` : '; chưa có sáng kiến trễ hạn'}.`,
+    [...(top ? [{ text: `${top.reference} — ${top.title}: ${fmt(top.planned)} tCO₂e`, ref: top.ref }] : []),
+      ...late.slice(0, 2).map((r) => ({ text: `${r.reference} — ${r.title}: kết thúc ${r.end}`, ref: r.ref }))],
+    late.length ? [`Cập nhật tiến độ hoặc kế hoạch mới cho ${late[0].reference}`] : [], lateK.status, 'medium');
+  const proven = initiatives.filter((r) => r.achieved !== null && r.achieved !== undefined);
+  const q3 = answer('BC07-Q3',
+    proven.length
+      ? `Chỉ ${proven.map((r) => r.reference).join(', ')} đã có bằng chứng giám sát (${fmt(achievedK.value)} tCO₂e); ${fmt(unproven?.value)} tCO₂e còn lại mới là dự kiến.`
+      : `Chưa sáng kiến nào có bằng chứng giám sát; toàn bộ ${fmt(plannedK.value)} tCO₂e mới là dự kiến.`,
+    [{ text: `Đã có bằng chứng ${fmt(achievedK.value)} tCO₂e`, ref: 'KPI-03' }, ...(unproven ? [{ text: `Chưa có bằng chứng ${fmt(unproven.value)} tCO₂e`, ref: unproven.ref }] : [])],
+    [], proven.length ? 'watch' : 'risk', 'medium');
+  const q4 = answer('BC07-Q4',
+    shortfall?.value
+      ? `Kịch bản dự kiến còn thiếu ${fmt(shortfall.value)} tCO₂e so với mục tiêu; phần đã có bằng chứng mới đạt ${fmt(progress.value)}%.`
+      : `Kịch bản dự kiến đã đủ mục tiêu; phần đã có bằng chứng đạt ${fmt(progress.value)}%.`,
+    [...(shortfall ? [{ text: `Còn thiếu ${fmt(shortfall.value)} tCO₂e`, ref: shortfall.ref }] : []), { text: `Tiến độ có bằng chứng ${fmt(progress.value)}%`, ref: 'KPI-04' }],
+    shortfall?.value ? ['Bổ sung sáng kiến hoặc kịch bản để bù phần còn thiếu so với mục tiêu'] : [], shortfall?.value ? 'watch' : 'ok', 'medium');
+  return [q1, q2, q3, q4, actionAnswer('BC07-Q5', pack)];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

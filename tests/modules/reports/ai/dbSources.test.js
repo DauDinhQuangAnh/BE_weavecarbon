@@ -284,3 +284,31 @@ describe('BC-10 evidence bundle loader', () => {
     expect(await loadSource(db, 'BC-10', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_BUNDLE' });
   });
 });
+
+describe('BC-07 mitigation loader', () => {
+  test('latest revision of each initiative and scenario, with evidence roles — scoped to the company', async () => {
+    const db = fakeDb({
+      companies: [{ name: 'ACME' }],
+      mitigation_initiative_evidence: [{ initiative_id: 'i-1', roles: ['monitoring'] }],
+      mitigation_scenario_revisions: [{ initiative_reference: 'SK-1', scenario_reference: 'KB-1', scenario_type: 'planned', baseline_emissions_tco2e: '10', projected_emissions_tco2e: '4', expected_reduction_tco2e: '6', evidence_count: '1' }],
+      mitigation_initiative_revisions: [{ id: 'i-1', initiative_reference: 'SK-1', lifecycle_status: 'completed', target_reduction_tco2e: '6' }],
+      industrial_dql_assessments: [],
+      data_gaps: []
+    });
+    const result = await loadSource(db, 'BC-07', COMPANY_ID, {});
+    expect(result.ok).toBe(true);
+    expect(result.source.initiatives[0]).toMatchObject({ initiative_reference: 'SK-1', target_reduction_tco2e: 6, evidence_roles: ['monitoring'] });
+    expect(result.source.scenarios[0]).toMatchObject({ expected_reduction_tco2e: 6, evidence_count: 1 });
+    expect(result.source.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(db.calls.find((c) => /FROM mitigation_initiative_revisions/.test(c.sql)).sql).toMatch(/DISTINCT ON \(i\.initiative_reference\)/);
+    for (const call of db.calls) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('blocked without initiatives', async () => {
+    const db = fakeDb({ companies: [{ name: 'ACME' }], mitigation_initiative_revisions: [] });
+    expect(await loadSource(db, 'BC-07', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_INITIATIVE' });
+  });
+});

@@ -4,7 +4,7 @@ const { getSampleSource } = require('../../../../src/modules/reports/ai/sampleSo
 
 describe('AI report definitions', () => {
   test('exposes the wave-1 and wave-2 reports in catalog order', () => {
-    expect(listDefinitions().map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10']);
+    expect(listDefinitions().map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-13', 'BC-14']);
   });
 
   test('question ids follow the spec numbering', () => {
@@ -28,7 +28,9 @@ describe('AI report definitions', () => {
     for (const d of listDefinitions()) {
       expect(d.version).toBe('1.0.0');
       expect(d.questionSetVersion).toBe('1.0.0');
-      expect(d.params.length).toBeGreaterThan(0);
+      expect(Array.isArray(d.params)).toBe(true);
+      // BC-07 cố ý không có tham số (phạm vi toàn doanh nghiệp — kế hoạch Đợt 3, quyết định 2).
+      if (d.code !== 'BC-07') expect(d.params.length).toBeGreaterThan(0);
       expect(d.never.length).toBeGreaterThan(0);
     }
   });
@@ -51,7 +53,7 @@ describe('hashing', () => {
 });
 
 describe('sample sources', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10'])('%s sample is flagged as sample data', (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-13', 'BC-14'])('%s sample is flagged as sample data', (code) => {
     const source = getSampleSource(code, {});
     expect(source.isSample).toBe(true);
     expect(source.company.name).toBe('Công ty Dệt May Mẫu (DEMO)');
@@ -76,7 +78,7 @@ describe('publicDefinitions', () => {
   const { publicDefinitions } = require('../../../../src/modules/reports/ai/definitions');
   test('exposes params and question text only', () => {
     const list = publicDefinitions();
-    expect(list.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10']);
+    expect(list.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-13', 'BC-14']);
     expect(Object.keys(list[0].questions[0]).sort()).toEqual(['id', 'text']);
     expect(list[0]).not.toHaveProperty('never');
   });

@@ -23,3 +23,9 @@ describe('normalizeParams — BC-10', () => {
     expect(normalizeParams('BC-10', { recipient: 'other' })).toEqual({ value: { recipient: 'buyer' } });
   });
 });
+
+describe('normalizeParams — wave 3', () => {
+  test('BC-07 takes no parameters', () => {
+    expect(normalizeParams('BC-07', { anything: 1 })).toEqual({ value: {} });
+  });
+});

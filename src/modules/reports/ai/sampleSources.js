@@ -413,7 +413,39 @@ function bc10Sample(params = {}) {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample };
+function bc07Sample() {
+  const ini = (initiative_reference, title, facility_name, lifecycle_status, owner_name, target_reduction_tco2e, planned_start, planned_end, evidence_roles) => ({
+    id: `sample-ini-${initiative_reference}`, initiative_reference, revision: 1, title, facility_name, lifecycle_status, owner_name, baseline_year: 2025,
+    target_reduction_tco2e, planned_start, planned_end, evidence_roles
+  });
+  const scn = (initiative_reference, scenario_reference, scenario_type, baseline_emissions_tco2e, projected_emissions_tco2e, evidence_count, period_start = '2026-01-01', period_end = '2026-12-31') => ({
+    initiative_reference, scenario_reference, revision: 1, scenario_type, period_start, period_end, baseline_emissions_tco2e, projected_emissions_tco2e,
+    expected_reduction_tco2e: round(baseline_emissions_tco2e - projected_emissions_tco2e, 4), evidence_count
+  });
+  return {
+    asOf: '2026-12-04',
+    initiatives: [
+      ini('SK-01', 'Thay lò hơi dầu bằng lò hơi sinh khối', 'Xưởng nhuộm Long An', 'in_progress', 'Trần Minh (Kỹ thuật)', 60, '2026-03-01', '2026-10-31', ['baseline', 'methodology', 'approval']),
+      ini('SK-02', 'Điện mặt trời áp mái 500 kWp', 'Nhà máy may Bình Dương', 'completed', 'Lê Hoa (Cơ điện)', 280, '2026-01-15', '2026-06-30', ['baseline', 'approval', 'implementation', 'monitoring']),
+      ini('SK-03', 'Thu hồi nhiệt khí thải máy sấy', 'Xưởng nhuộm Long An', 'approved_internal', 'Trần Minh (Kỹ thuật)', 25, '2027-01-01', '2027-06-30', ['baseline', 'methodology']),
+      ini('SK-04', 'Biến tần cho máy nén khí', 'Nhà máy may Bình Dương', 'completed', 'Lê Hoa (Cơ điện)', 18, '2026-02-01', '2026-04-30', ['approval', 'implementation']),
+      ini('SK-05', 'Chuyển xe tải nội bộ sang xe điện', 'Nhà máy may Bình Dương', 'cancelled', 'Phạm Long (Hành chính)', 12, '2026-05-01', '2026-12-31', [])
+    ],
+    scenarios: [
+      scn('SK-01', 'KB-01', 'planned', 74, 22, 1),
+      scn('SK-02', 'KB-02', 'planned', 360, 92, 2),
+      scn('SK-02', 'KB-02-TT', 'conservative', 360, 130, 2),
+      scn('SK-03', 'KB-03', 'planned', 40, 18, 0, '2027-01-01', '2027-12-31')
+    ],
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'Đo điện mặt trời (công tơ riêng)', data_quality_level: 'L4', overall_score: 4.2 },
+      { subject_type: 'activity', subject_reference: 'Ước tính hơi nước lò hơi sinh khối', data_quality_level: 'L2', overall_score: 2.3 }
+    ],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

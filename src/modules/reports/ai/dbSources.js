@@ -450,7 +450,44 @@ async function loadBc10(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-09': loadBc09, 'BC-10': loadBc10 };
+const MITIGATION_GAP_PATTERN = /giảm phát thải|sáng kiến|mitigation|kịch bản|hạn ngạch|allowance/i;
+
+async function loadBc07(db, companyId) {
+  const [company, initiativeRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT DISTINCT ON (i.initiative_reference) i.id, i.initiative_reference, i.revision, i.title, i.lifecycle_status, i.owner_name,
+        i.baseline_year, i.target_reduction_tco2e, i.planned_start, i.planned_end, f.name AS facility_name
+      FROM mitigation_initiative_revisions i
+      LEFT JOIN industrial_facility_revisions f ON f.id = i.facility_revision_id AND f.company_id = i.company_id
+      WHERE i.company_id = $1 ORDER BY i.initiative_reference, i.revision DESC`, [companyId]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const initiatives = initiativeRes.rows;
+  if (!initiatives.length) return { company, initiatives: [], scenarios: [] };
+  const ids = initiatives.map((i) => i.id);
+  const [evidenceRes, scenarioRes] = await Promise.all([
+    db.query(`SELECT initiative_id, array_agg(DISTINCT evidence_role) AS roles FROM mitigation_initiative_evidence
+      WHERE company_id = $1 AND initiative_id = ANY($2::uuid[]) GROUP BY initiative_id`, [companyId, ids]),
+    db.query(`SELECT DISTINCT ON (s.scenario_reference) i.initiative_reference, s.scenario_reference, s.revision, s.scenario_type, s.period_start, s.period_end,
+        s.baseline_emissions_tco2e, s.projected_emissions_tco2e, s.expected_reduction_tco2e, jsonb_array_length(s.evidence_snapshot) AS evidence_count
+      FROM mitigation_scenario_revisions s
+      JOIN mitigation_initiative_revisions i ON i.id = s.initiative_id AND i.company_id = s.company_id
+      WHERE s.company_id = $1 ORDER BY s.scenario_reference, s.revision DESC`, [companyId])
+  ]);
+  const rolesById = new Map(evidenceRes.rows.map((r) => [r.initiative_id, r.roles || []]));
+  return {
+    company,
+    asOf: new Date().toISOString().slice(0, 10),
+    initiatives: initiatives.map((i) => ({ ...i, target_reduction_tco2e: toNumber(i.target_reduction_tco2e), evidence_roles: rolesById.get(i.id) || [] })),
+    scenarios: scenarioRes.rows.map((r) => ({ ...r, baseline_emissions_tco2e: toNumber(r.baseline_emissions_tco2e), projected_emissions_tco2e: toNumber(r.projected_emissions_tco2e),
+      expected_reduction_tco2e: toNumber(r.expected_reduction_tco2e), evidence_count: toNumber(r.evidence_count) })),
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && MITIGATION_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.
