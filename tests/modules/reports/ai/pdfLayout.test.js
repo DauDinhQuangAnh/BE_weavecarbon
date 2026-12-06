@@ -208,4 +208,10 @@ describe('PDF layout with long labels', () => {
     }).map((b) => `trang ${b.page}: ${b.str.slice(0, 40)}`);
     expect(split).toEqual([]);
   });
+
+  test.each(Object.keys(SAMPLE_PARAMS))('%s: a date (dd/mm/yyyy) is never split across two lines', async (code) => {
+    const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
+    const split = items.filter((i) => /^\/\d{2}\/\d{4}/.test(i.str.trim()) || /\(\d{1,2}$/.test(i.str.trim())).map((i) => `trang ${i.page}: ${i.str}`);
+    expect(split).toEqual([]);
+  });
 });

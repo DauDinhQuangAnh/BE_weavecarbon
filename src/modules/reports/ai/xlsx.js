@@ -60,6 +60,28 @@ function buildOverview(wb, definition, snapshot, meta) {
     row.getCell(6).fill = fill(STATUS_FILL[k.status]);
   }
 
+  // Các số chất lượng dữ liệu in trong PDF (phần "Chất lượng dữ liệu & phạm vi", mã dẫn chứng QUALITY).
+  const q = snapshot.quality || {};
+  r += 2;
+  sectionHeader(ws, r, 'CHẤT LƯỢNG DỮ LIỆU (mã QUALITY)');
+  const qualityRows = [
+    ['Dữ liệu đạt mức L3 trở lên (%)', q.l3PlusPct ?? null, '0.0'],
+    ['Số liệu có chứng từ (%)', q.evidencePct ?? null, '0.0'],
+    ['Đã xác nhận hoặc đã duyệt (%)', q.verifiedPct ?? null, '0.0'],
+    ['Số nhóm dữ liệu đã đánh giá', q.assessedItems ?? 0, '0'],
+    ...['L1', 'L2', 'L3', 'L4', 'L5'].map((level) => [`Mức ${level}`, q.levels?.[level] ?? 0, '0']),
+    ['Điểm chất lượng trung bình (1–5)', q.avgScore ?? null, '0.00'],
+    ['Số khoảng trống dữ liệu', (q.gaps || []).length, '0']
+  ];
+  for (const [label, value, numFmt] of qualityRows) {
+    r += 1;
+    const row = ws.getRow(r);
+    row.getCell(1).value = label;
+    row.getCell(2).value = value;
+    row.getCell(2).numFmt = numFmt;
+    if (value === null) row.getCell(3).value = 'Chưa có dữ liệu';
+  }
+
   r += 2;
   sectionHeader(ws, r, 'BÁO CÁO NÀY GỒM');
   r += 1;

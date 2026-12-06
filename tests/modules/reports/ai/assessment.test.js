@@ -198,3 +198,58 @@ describe('sample assessment recommendation titles', () => {
     expect(titles.every((t) => t.startsWith('Tải chứng từ gốc'))).toBe(true);
   });
 });
+
+describe('sample assessment wording and references (wave 2 review)', () => {
+  async function sampleFor(code) {
+    const { definition, pack } = packFor(code);
+    const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample' });
+    const byId = Object.fromEntries(assessment.answers.map((a) => [a.question_id, a]));
+    return { assessment, byId, pack };
+  }
+  const refs = (a) => a.evidence.map((e) => e.ref);
+
+  test('summary rows never repeat the same reference', async () => {
+    for (const code of Object.keys(PARAMS)) {
+      const { assessment } = await sampleFor(code);
+      for (const s of assessment.summary) expect(new Set(s.refs).size).toBe(s.refs.length);
+    }
+  });
+
+  test('the "what to do first" answer names the highest impact actually present', async () => {
+    const { byId } = await sampleFor('BC-05');
+    expect(byId['BC05-Q6'].conclusion).not.toMatch(/ảnh hưởng cao/);
+    expect(byId['BC05-Q6'].conclusion).toMatch(/trung bình/);
+    const bc03 = await sampleFor('BC-03');
+    expect(bc03.byId['BC03-Q7'].conclusion).toMatch(/ảnh hưởng cao/);
+  });
+
+  test('BC-03 Q4: names every counted Scope 3 category, only Scope 3 exclusions, and says whether the exclusion is significant', async () => {
+    const { byId } = await sampleFor('BC-03');
+    const q4 = byId['BC03-Q4'];
+    expect(refs(q4)).toEqual(['SCOPE3-1', 'SCOPE3-2', 'SCOPE3-3', 'SCOPE3-7']);
+    expect(q4.evidence.map((e) => e.text).join(' ')).toMatch(/Hàng hóa và dịch vụ mua vào.*Vận chuyển và phân phối đầu vào.*Đi công tác/);
+    expect(q4.conclusion).toMatch(/đi lại của nhân viên \(ước tính 1,5%\), dưới ngưỡng 5% nên chưa đáng kể/);
+  });
+
+  test('BC-05: KPI refs for every figure quoted, previous lots referenced, figures rounded like the KPI cards', async () => {
+    const { byId } = await sampleFor('BC-05');
+    expect(refs(byId['BC05-Q1'])).toEqual(['KPI-01', 'KPI-02', 'KPI-03']);
+    expect(byId['BC05-Q1'].conclusion).toContain('23,42 tCO₂e');
+    expect(byId['BC05-Q1'].conclusion).toContain('5,58 kgCO₂e');
+    expect(byId['BC05-Q1'].conclusion).toContain('16,26 kgCO₂e');
+    expect(refs(byId['BC05-Q2'])).toEqual(['KPI-04', 'KPI-05', 'VANCHUYEN-2']);
+    expect(byId['BC05-Q2'].conclusion).toContain('22,97 tCO₂e');
+    expect(refs(byId['BC05-Q4'])).toEqual(['KPI-02', 'SOSANH-2', 'SOSANH-3']);
+  });
+
+  test('BC-10: Q4 lists every problem document; Q1 / Q3 "Nên làm" are actions, not requirement names', async () => {
+    const { byId, pack } = await sampleFor('BC-10');
+    expect(refs(byId['BC10-Q4'])).toEqual(['HESO-1', 'MUCLUC-2', 'MUCLUC-4', 'MUCLUC-6']);
+    const requests = pack.tables.find((t) => t.key === 'YEUCAU').rows.map((r) => r.request);
+    for (const id of ['BC10-Q1', 'BC10-Q3']) {
+      expect(byId[id].actions.length).toBeGreaterThan(0);
+      for (const action of byId[id].actions) expect(requests).not.toContain(action);
+    }
+    expect(byId['BC10-Q1'].actions[0]).toBe('Tạo lại gói bằng chứng từ lần tính PCF mới nhất (lần 3)');
+  });
+});

@@ -141,6 +141,14 @@ function build(source, params) {
     .map(({ kg, ...g }) => ({ ...g, tco2e: round(kg / 1000, 4) }))
     .sort((a, b) => a.scope.localeCompare(b.scope) || b.tco2e - a.tco2e);
 
+  const separate = [
+    { item: 'CO₂ sinh học', tco2e: t(totals.biogenicCo2Kg ?? input.biogenicCo2Kg) ?? 0, note: 'Báo cáo tách riêng, không trừ vào tổng.' },
+    { item: 'Lượng loại bỏ (removals)', tco2e: t(totals.removalsCo2Kg ?? input.removalsCo2Kg) ?? 0, note: 'Báo cáo tách riêng, không trừ vào tổng.' },
+    { item: 'Tín chỉ bù trừ đã hủy (offsets)', tco2e: t(totals.offsetsRetiredKgCo2e ?? input.offsetsRetiredKgCo2e) ?? 0, note: 'Báo cáo tách riêng, không trừ vào tổng.' }
+  ];
+  // Ba khoản tách riêng cũng ghi trong sheet "Theo Scope & khí" để số in trên PDF tra được trong XLSX.
+  const separateRows = separate.map((r) => ({ scope: 'Tách riêng', category: r.item, gas: r.item === 'CO₂ sinh học' ? 'CO2' : 'CO2e', method: 'Không cộng vào tổng', tco2e: r.tco2e, sourceCount: null }));
+
   // ── Scope 2 hai cách tính (luôn 2 dòng) ──
   const s2Loc = t(totals.scope2LocationBasedKgCo2e);
   const s2Mkt = marketApplicable ? t(totals.scope2MarketBasedKgCo2e) : null;
@@ -219,11 +227,6 @@ function build(source, params) {
       { status: basePct === null ? 'missing' : (structural || basePct > 0 ? 'watch' : 'ok') })
   ];
 
-  const separate = [
-    { item: 'CO₂ sinh học', tco2e: t(totals.biogenicCo2Kg ?? input.biogenicCo2Kg) ?? 0, note: 'Báo cáo tách riêng, không trừ vào tổng.' },
-    { item: 'Lượng loại bỏ (removals)', tco2e: t(totals.removalsCo2Kg ?? input.removalsCo2Kg) ?? 0, note: 'Báo cáo tách riêng, không trừ vào tổng.' },
-    { item: 'Tín chỉ bù trừ đã hủy (offsets)', tco2e: t(totals.offsetsRetiredKgCo2e ?? input.offsetsRetiredKgCo2e) ?? 0, note: 'Báo cáo tách riêng, không trừ vào tổng.' }
-  ];
 
   const approach = APPROACH_LABELS[boundary.approach] || 'chưa chọn cách xác định ranh giới';
   const assurance = assuranceLabel(result, input);
@@ -232,10 +235,10 @@ function build(source, params) {
       { key: 'kind', header: 'Loại' }, { key: 'name', header: 'Tên' }, { key: 'detail', header: 'Chi tiết' },
       { key: 'included', header: 'Trong ranh giới' }, { key: 'rationale', header: 'Lý do' }
     ], boundaryRows),
-    sheet('KHI', 'Theo Scope & khí', 'Phát thải theo Scope, hạng mục, loại khí và cách tính (Scope 2).', 'Xem phát thải đến từ đâu.', [
+    sheet('KHI', 'Theo Scope & khí', 'Phát thải theo Scope, hạng mục, loại khí và cách tính (Scope 2); cuối bảng là các khoản báo cáo tách riêng, không cộng vào tổng.', 'Xem phát thải đến từ đâu.', [
       { key: 'scope', header: 'Scope' }, { key: 'category', header: 'Hạng mục' }, { key: 'gas', header: 'Khí' }, { key: 'method', header: 'Cách tính' },
       { key: 'tco2e', header: 'Phát thải (tCO₂e)', numFmt: '#,##0.000' }, { key: 'sourceCount', header: 'Số dòng dữ liệu', numFmt: '0' }
-    ], gasRows),
+    ], [...gasRows, ...separateRows]),
     sheet('SCOPE2', 'Scope 2 hai cách', 'Scope 2 theo lưới điện và theo hợp đồng mua điện, trình bày song song.', 'So sánh hai cách tính Scope 2.', [
       { key: 'method', header: 'Cách tính' }, { key: 'tco2e', header: 'Phát thải (tCO₂e)', numFmt: '#,##0.000' }, { key: 'status', header: 'Trạng thái' },
       { key: 'diffTco2e', header: 'Chênh với lưới điện (tCO₂e)', numFmt: '#,##0.000' }, { key: 'diffPct', header: 'Chênh (%)', numFmt: '0.0' }, { key: 'note', header: 'Ghi chú' }

@@ -39,6 +39,10 @@ describe('BC-03 Kiểm kê KNK cấp doanh nghiệp', () => {
     expect(separate.every((r) => /không trừ vào tổng/.test(r.note))).toBe(true);
     const values = snapshot.kpis.map((k) => k.value);
     expect(values).not.toContainEqual(expect.closeTo(1073.39 - 50, 2));
+    const separateRows = sheet(snapshot, 'KHI').rows.filter((r) => r.scope === 'Tách riêng');
+    expect(separateRows.map((r) => [r.category, r.tco2e, r.method])).toEqual([
+      ['CO₂ sinh học', 3.2, 'Không cộng vào tổng'], ['Lượng loại bỏ (removals)', 0, 'Không cộng vào tổng'], ['Tín chỉ bù trừ đã hủy (offsets)', 50, 'Không cộng vào tổng']
+    ]);
   });
 
   test('Scope 2 always shows both methods; market-based not applied → "Chưa áp dụng", not blank', () => {

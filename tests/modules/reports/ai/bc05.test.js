@@ -35,6 +35,10 @@ describe('BC-05 Carbon theo lô hàng', () => {
     expect(kpi(snapshot, 'KPI-03')).toMatchObject({ value: 16.2635, unit: 'kgCO₂e/kg hàng' });
   });
 
+  test('production / transport split uses the KPI figures (tCO₂e), so the PDF bar values are in the XLSX', () => {
+    expect(snapshot.special.split).toEqual([{ label: 'Sản xuất', value: 22.974 }, { label: 'Vận chuyển', value: 0.4455 }]);
+  });
+
   test('heaviest leg is named and every leg has its share', () => {
     expect(kpi(snapshot, 'KPI-06')).toMatchObject({ label: 'Chặng nặng nhất: Đường biển', value: 0.4262 });
     const legs = sheet(snapshot, 'VANCHUYEN').rows;

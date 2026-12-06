@@ -74,4 +74,23 @@ describe('buildWorkbook', () => {
     ws.eachRow((row) => row.eachCell((c) => text.push(String(c.value))));
     expect(text.join(' ')).toMatch(/Không có dữ liệu/);
   });
+
+  test.each([
+    ['BC-03', { reportingYear: 2025 }],
+    ['BC-10', { recipient: 'buyer' }]
+  ])('%s: Tổng quan carries the data-quality figures printed in the PDF (QUALITY)', async (code, params) => {
+    const { wb, snapshot } = await workbookFor(code, params);
+    const ws = wb.getWorksheet('Tổng quan');
+    const rows = {};
+    ws.eachRow((row) => { if (typeof row.getCell(1).value === 'string') rows[row.getCell(1).value] = row.getCell(2).value; });
+    const q = snapshot.quality;
+    expect(rows['Dữ liệu đạt mức L3 trở lên (%)']).toBe(q.l3PlusPct);
+    expect(rows['Số liệu có chứng từ (%)']).toBe(q.evidencePct);
+    expect(rows['Đã xác nhận hoặc đã duyệt (%)']).toBe(q.verifiedPct);
+    expect(rows['Số nhóm dữ liệu đã đánh giá']).toBe(q.assessedItems);
+    expect(['L1', 'L2', 'L3', 'L4', 'L5'].map((l) => rows[`Mức ${l}`])).toEqual(['L1', 'L2', 'L3', 'L4', 'L5'].map((l) => q.levels[l]));
+    let found = false;
+    ws.eachRow((row) => { if (row.getCell(1).value === 'CHẤT LƯỢNG DỮ LIỆU (mã QUALITY)') found = true; });
+    expect(found).toBe(true);
+  });
 });

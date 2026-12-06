@@ -63,6 +63,8 @@ describe('renderPdf', () => {
     expect(text).toContain('Vận chuyển theo chặng');
     expect(text).toContain('Đường biển: Cảng Cát Lái › Cảng Rotterdam');
     expect(text).toContain('Phân bổ theo sản phẩm');
+    for (const header of ['Sản xuất (kgCO₂e)', 'Vận chuyển (kgCO₂e)', 'Mỗi SP (kgCO₂e)']) expect(text).toContain(header);
+    expect(text).not.toMatch(/Sản xuất \(kg\)|Vận chuyển \(kg\)|Mỗi SP \(kg\)/);
     expect(text).toContain('QJ-DEN-02');
   });
 

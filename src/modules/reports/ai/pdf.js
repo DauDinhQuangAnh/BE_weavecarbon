@@ -549,15 +549,15 @@ function specialBlock(l, snapshot) {
     l.pageTitle('Vận chuyển theo chặng');
     if ((sp.legs || []).length) l.hbars(sp.legs, { unit: 'kgCO₂e', maxItems: 8 });
     else l.para('Chưa có chặng vận chuyển nào được ghi cho lô này.', { color: C.text2 });
-    l.h2('Sản xuất và vận chuyển (kgCO₂e)');
-    l.hbars(sp.split || [], { unit: 'kgCO₂e', maxItems: 2 });
+    l.h2('Sản xuất và vận chuyển (tCO₂e)');
+    l.hbars(sp.split || [], { unit: 'tCO₂e', maxItems: 2 });
     l.h2('Phân bổ theo sản phẩm');
     l.table([
-      { key: 'sku', label: 'Mã SP', width: 1.4 }, { key: 'name', label: 'Sản phẩm', width: 2.4 },
-      { key: 'quantity', label: 'Số lượng', width: 1.1, align: 'right', format: (v) => fmt(v, 0) },
-      { key: 'productionKg', label: 'Sản xuất (kg)', width: 1.4, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
-      { key: 'transportKg', label: 'Vận chuyển (kg)', width: 1.4, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
-      { key: 'perUnitKg', label: 'Mỗi SP (kg)', width: 1.2, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 2)) }
+      { key: 'sku', label: 'Mã SP', width: 1.25 }, { key: 'name', label: 'Sản phẩm', width: 2.05 },
+      { key: 'quantity', label: 'Số lượng', width: 1.0, align: 'right', format: (v) => fmt(v, 0) },
+      { key: 'productionKg', label: 'Sản xuất (kgCO₂e)', width: 1.55, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
+      { key: 'transportKg', label: 'Vận chuyển (kgCO₂e)', width: 1.6, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
+      { key: 'perUnitKg', label: 'Mỗi SP (kgCO₂e)', width: 1.45, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 2)) }
     ], sp.products || []);
   } else if (code === 'BC-10') {
     l.pageTitle('Độ phủ bằng chứng theo giai đoạn');

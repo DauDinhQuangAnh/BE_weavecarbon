@@ -149,20 +149,28 @@ function build(source, params) {
   const allPeriods = evidenceRows.every((r) => r.period !== 'Chưa ghi kỳ');
   const factorCovered = terms.length > 0 && terms.every((t) => (t.factorEvidenceDocumentIds || []).length);
   const requests = [
-    { request: 'Số PCF khớp lần tính mới nhất', status: versionsBehind ? 'Cần cập nhật' : OK, note: versionsBehind ? `Gói dùng lần ${bundleVersion}, hiện tại lần ${currentVersion}.` : 'Gói dùng lần tính mới nhất.' },
-    { request: 'Chứng từ cho từng mục tính', status: covered === coverageRows.length && coverageRows.length ? OK : MISSING, note: `${covered}/${coverageRows.length} mục tính đủ chứng từ.` },
-    { request: 'Hệ số phát thải có chứng từ nguồn', status: factorCovered ? OK : MISSING, note: factorCovered ? 'Mọi mục tính có chứng từ hệ số.' : 'Còn mục tính chưa có chứng từ hệ số.' },
+    { request: 'Số PCF khớp lần tính mới nhất', status: versionsBehind ? 'Cần cập nhật' : OK, note: versionsBehind ? `Gói dùng lần ${bundleVersion}, hiện tại lần ${currentVersion}.` : 'Gói dùng lần tính mới nhất.',
+      action: `Tạo lại gói bằng chứng từ lần tính PCF mới nhất (lần ${currentVersion})` },
+    { request: 'Chứng từ cho từng mục tính', status: covered === coverageRows.length && coverageRows.length ? OK : MISSING, note: `${covered}/${coverageRows.length} mục tính đủ chứng từ.`,
+      action: 'Bổ sung chứng từ còn thiếu cho các mục tính (xem sheet Độ phủ bằng chứng)' },
+    { request: 'Hệ số phát thải có chứng từ nguồn', status: factorCovered ? OK : MISSING, note: factorCovered ? 'Mọi mục tính có chứng từ hệ số.' : 'Còn mục tính chưa có chứng từ hệ số.',
+      action: 'Tải chứng từ nguồn cho các hệ số còn thiếu' },
     { request: 'Chứng từ còn hiệu lực, không bị từ chối', status: problemEvidence.some((r) => r.issue !== 'Chưa khóa') ? MISSING : OK,
-      note: problemEvidence.filter((r) => r.issue !== 'Chưa khóa').map((r) => `${r.name}: ${r.issue.toLowerCase()}`).join('; ') || 'Không có chứng từ hết hạn hoặc bị từ chối.' },
-    { request: 'Gói đã được duyệt nội bộ', status: approved ? OK : MISSING, note: latestReview ? `Lần rà soát gần nhất: ${approved ? 'đã duyệt' : 'từ chối'} (${formatDateVi(latestReview.reviewed_at)}).` : 'Chưa rà soát.' },
-    { request: 'Link chia sẻ còn hiệu lực', status: activeLinks.length ? OK : MISSING, note: activeLinks.length ? `${activeLinks.length} link còn hiệu lực.` : 'Không có link còn hiệu lực.' },
+      note: problemEvidence.filter((r) => r.issue !== 'Chưa khóa').map((r) => `${r.name}: ${r.issue.toLowerCase()}`).join('; ') || 'Không có chứng từ hết hạn hoặc bị từ chối.',
+      action: 'Thay chứng từ hết hạn hoặc bị từ chối bằng bản hợp lệ' },
+    { request: 'Gói đã được duyệt nội bộ', status: approved ? OK : MISSING, note: latestReview ? `Lần rà soát gần nhất: ${approved ? 'đã duyệt' : 'từ chối'} (${formatDateVi(latestReview.reviewed_at)}).` : 'Chưa rà soát.',
+      action: 'Rà soát và duyệt gói trước khi gửi' },
+    { request: 'Link chia sẻ còn hiệu lực', status: activeLinks.length ? OK : MISSING, note: activeLinks.length ? `${activeLinks.length} link còn hiệu lực.` : 'Không có link còn hiệu lực.',
+      action: `Tạo link chia sẻ có thời hạn cho ${RECIPIENT_LABELS[recipient]}` },
     ...(recipient === 'verifier' ? [
-      { request: 'Gói đã phát hành chính thức (có tiêu chí)', status: source.issuance ? OK : MISSING, note: source.issuance ? source.issuance.criteria || 'Đã phát hành.' : 'Chưa phát hành.' },
-      { request: 'Mọi chứng từ đã khóa, có mã kiểm tra', status: allLocked ? OK : MISSING, note: allLocked ? 'Đã khóa toàn bộ.' : 'Còn chứng từ chưa khóa.' },
-      { request: 'Mỗi chứng từ ghi rõ kỳ', status: allPeriods ? OK : MISSING, note: allPeriods ? 'Đủ kỳ.' : 'Còn chứng từ chưa ghi kỳ.' },
-      { request: 'Kết quả thẩm tra trước đó', status: assurance ? OK : 'Chưa có', note: assuranceStatus }
+      { request: 'Gói đã phát hành chính thức (có tiêu chí)', status: source.issuance ? OK : MISSING, note: source.issuance ? source.issuance.criteria || 'Đã phát hành.' : 'Chưa phát hành.',
+        action: 'Phát hành gói (ghi tiêu chí và tuyên bố)' },
+      { request: 'Mọi chứng từ đã khóa, có mã kiểm tra', status: allLocked ? OK : MISSING, note: allLocked ? 'Đã khóa toàn bộ.' : 'Còn chứng từ chưa khóa.', action: 'Khóa các chứng từ chưa khóa (tạo mã kiểm tra)' },
+      { request: 'Mỗi chứng từ ghi rõ kỳ', status: allPeriods ? OK : MISSING, note: allPeriods ? 'Đủ kỳ.' : 'Còn chứng từ chưa ghi kỳ.', action: 'Ghi kỳ cho các chứng từ còn thiếu kỳ' },
+      { request: 'Kết quả thẩm tra trước đó', status: assurance ? OK : 'Chưa có', note: assuranceStatus, action: '' }
     ] : [])
   ];
+  for (const r of requests) if (r.status === OK) r.action = '';
   const met = requests.filter((r) => r.status === OK).length;
 
   // ── Khoảng trống ──
@@ -172,7 +180,12 @@ function build(source, params) {
     ...(recipient === 'verifier' && !source.issuance ? [{ group: 'Gói chưa phát hành', status: 'Chưa phát hành', risk: 'Cao', action: 'Phát hành gói (ghi tiêu chí và tuyên bố) trước khi gửi bên xác minh', deadline: null }] : []),
     ...coverageRows.filter((r) => r.status !== OK).map((r) => ({ group: `Mục tính ${r.term}: ${r.stage} — ${r.detail}`, status: MISSING, risk: 'Cao',
       action: termAction({ ...r, missingCodes: missingCodesByTerm.get(r.term) }), deadline: null })),
-    ...problemEvidence.filter((r) => r.issue !== 'Chưa khóa').map((r) => ({ group: `Chứng từ ${r.issue.toLowerCase().replace(/ \(.*\)$/, '')}: ${r.name}`, status: r.issue, risk: 'Cao', action: `Thay chứng từ ${r.name} bằng bản hợp lệ`, deadline: null })),
+    // Ngày hết hạn ghi ở cột nhóm (rộng), cột trạng thái chỉ ghi "Hết hạn" để ngày không bị cắt đôi trong bảng PDF.
+    ...problemEvidence.filter((r) => r.issue !== 'Chưa khóa').map((r) => {
+      const label = r.issue.replace(/ \(.*\)$/, '');
+      const date = (r.issue.match(/\((\d{2}\/\d{2}\/\d{4})\)/) || [])[1];
+      return { group: `Chứng từ ${label.toLowerCase()}${date ? ` ngày ${date}` : ''}: ${r.name}`, status: label, risk: 'Cao', action: `Thay chứng từ ${r.name} bằng bản hợp lệ`, deadline: null };
+    }),
     ...problemEvidence.filter((r) => r.issue === 'Chưa khóa').map((r) => ({ group: `Chứng từ chưa khóa: ${r.name}`, status: r.status, risk: recipient === 'verifier' ? 'Cao' : 'Trung bình', action: `Khóa chứng từ ${r.name} (tạo mã kiểm tra)`, deadline: null })),
     ...(!activeLinks.length ? [{ group: 'Chưa có link chia sẻ còn hiệu lực', status: links.length ? 'Hết hạn / đã thu hồi' : 'Chưa tạo', risk: 'Trung bình', action: `Tạo link chia sẻ có thời hạn cho ${RECIPIENT_LABELS[recipient]}`, deadline: null }] : []),
     ...(source.dataGaps || []).map(gapFromRow)
@@ -216,7 +229,7 @@ function build(source, params) {
       { key: 'date', header: 'Ngày' }, { key: 'event', header: 'Sự kiện' }, { key: 'detail', header: 'Chi tiết' }, { key: 'state', header: 'Trạng thái' }
     ], historyRows),
     sheet('YEUCAU', 'Yêu cầu bên nhận', `Những điều ${RECIPIENT_LABELS[recipient]} thường hỏi và gói đã có câu trả lời chưa.`, 'Chuẩn bị trước câu hỏi của bên nhận.', [
-      { key: 'request', header: 'Bên nhận cần' }, { key: 'status', header: 'Trạng thái' }, { key: 'note', header: 'Ghi chú' }
+      { key: 'request', header: 'Bên nhận cần' }, { key: 'status', header: 'Trạng thái' }, { key: 'note', header: 'Ghi chú' }, { key: 'action', header: 'Việc cần làm' }
     ], requests),
     gapSheet(gaps),
     methodSheet(definition, [

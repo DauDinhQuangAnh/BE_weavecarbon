@@ -188,9 +188,10 @@ function build(source, params) {
     special: {
       legs: legRows.map((r) => ({ label: `${r.order}. ${r.mode}: ${r.from} → ${r.to}`, value: round(r.co2eKg, 2), distanceKm: r.distanceKm })),
       products: productRows,
+      // Cùng số với KPI-04 / KPI-05 (tCO₂e) để giá trị in trên thanh tra được trong XLSX.
       split: [
-        { label: 'Sản xuất', value: round(productionKg, 2) },
-        ...(transportKg !== null ? [{ label: includeTransport ? 'Vận chuyển' : 'Vận chuyển (không tính vào tổng)', value: round(transportKg, 2) }] : [])
+        { label: 'Sản xuất', value: kpis[3].value },
+        ...(transportKg !== null ? [{ label: includeTransport ? 'Vận chuyển' : 'Vận chuyển (không tính vào tổng)', value: kpis[4].value }] : [])
       ]
     }
   };

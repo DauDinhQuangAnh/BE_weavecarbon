@@ -43,7 +43,11 @@ function actionAnswer(id, pack, extra = []) {
   const actions = [...extra, ...gaps.map((g) => `${g.action} — ${g.group}`)]
     .filter((a) => { const key = a.split(' — ')[0]; if (seen.has(key)) return false; seen.add(key); return true; })
     .slice(0, 2);
-  return answer(id, actions.length ? 'Ưu tiên xử lý khoảng trống dữ liệu có ảnh hưởng cao trước.' : 'Không có việc gấp; tiếp tục cập nhật dữ liệu đúng hạn.',
+  const top = gaps[0]?.risk;
+  const conclusion = !actions.length ? 'Không có việc gấp; tiếp tục cập nhật dữ liệu đúng hạn.'
+    : (top === 'Cao' ? 'Ưu tiên xử lý khoảng trống dữ liệu có ảnh hưởng cao trước.'
+      : `Chưa có khoảng trống mức cao; nên xử lý trước các khoảng trống mức ${String(top || 'thấp').toLowerCase()}.`);
+  return answer(id, conclusion,
     [{ text: 'Danh sách khoảng trống dữ liệu', ref: 'QUALITY' }], actions, actions.length ? 'watch' : 'ok', confidenceFrom(pack.quality));
 }
 
@@ -169,14 +173,30 @@ function bc03(pack) {
   const s3rows = table(pack, 'SCOPE3');
   const counted = s3rows.filter((r) => r.decision === 'Đã tính');
   const excluded = s3rows.filter((r) => r.decision === 'Loại trừ');
-  const estimates = s3rows.filter((r) => r.decision === 'Nguồn loại trừ' && r.impactPct !== null && r.impactPct !== undefined);
+  // Chỉ lấy ước tính của nguồn loại trừ thuộc chính các hạng mục Scope 3 bị loại trừ (không lẫn nguồn Scope 1).
+  const estimates = excluded.map((e) => s3rows.find((r) => r.decision === 'Nguồn loại trừ' && r.category.startsWith(e.category)
+    && r.impactPct !== null && r.impactPct !== undefined)).filter(Boolean);
+  const threshold = baseRows.find((r) => r.item === 'Ngưỡng tính lại năm cơ sở')?.value;
+  const significant = estimates.some((r) => threshold !== null && threshold !== undefined && r.impactPct >= threshold);
+  let verdict = '';
+  if (excluded.length) {
+    if (estimates.length < excluded.length) verdict = ', chưa có ước tính ảnh hưởng để đánh giá';
+    else if (threshold === null || threshold === undefined) verdict = ', chưa có ngưỡng đáng kể để so sánh';
+    else verdict = significant ? `, từ ngưỡng ${fmt(threshold)}% trở lên nên đáng kể` : `, dưới ngưỡng ${fmt(threshold)}% nên chưa đáng kể`;
+  }
+  const exclusionText = excluded.length
+    ? `; loại trừ ${excluded.map((e) => {
+      const est = estimates.find((r) => r.category.startsWith(e.category));
+      return `${e.category.toLowerCase()}${est ? ` (ước tính ${fmt(est.impactPct)}%)` : ''}`;
+    }).join(', ')}${verdict}`
+    : '; không loại trừ hạng mục nào';
   const q4 = !s3rows.length
     ? answer('BC03-Q4', 'Bản kiểm kê không gồm Scope 3.', [{ text: 'Không có hạng mục Scope 3', ref: 'KPI-05' }], ['Sàng lọc các hạng mục Scope 3 lớn nhất (nguyên liệu mua vào, vận chuyển)'], 'missing', 'low')
     : answer('BC03-Q4',
-      `Đã tính ${counted.length} hạng mục Scope 3${excluded.length ? `; loại trừ ${excluded.length} hạng mục, gồm ${excluded[0].category.toLowerCase()}` : ''}.`,
-      [...counted.slice(0, 1).map((r) => ({ text: `${r.category}: ${fmt(r.tco2e)} tCO₂e`, ref: r.ref })),
-        ...estimates.slice(0, 2).map((r) => ({ text: `${r.category}: ước tính ${fmt(r.impactPct)}%`, ref: r.ref }))],
-      excluded.length ? [`Ước tính lại phần loại trừ: ${excluded[0].category}`] : [], excluded.length ? 'watch' : 'ok', 'medium');
+      `Đã tính ${counted.length} hạng mục Scope 3${exclusionText}.`,
+      [...counted.map((r) => ({ text: `${r.category}: ${fmt(r.tco2e)} tCO₂e`, ref: r.ref })),
+        ...estimates.map((r) => ({ text: `${r.category}: ước tính ${fmt(r.impactPct)}%`, ref: r.ref }))],
+      excluded.length ? [`Ước tính lại phần loại trừ: ${excluded[0].category}`] : [], significant || estimates.length < excluded.length ? 'risk' : (excluded.length ? 'watch' : 'ok'), 'medium');
 
   const high = pack.quality.gaps.filter((g) => g.risk === 'Cao');
   const q5gaps = (high.length ? high : pack.quality.gaps).slice(0, 2);
@@ -233,15 +253,18 @@ function bc05(pack) {
   const heaviest = legs.reduce((a, b) => (!a || b.co2eKg > a.co2eKg ? b : a), null);
   const allocation = table(pack, 'PHANBO').find((r) => r.item === 'Cách chia vận chuyển');
 
+  const hasPerKg = perKg.value !== null && perKg.value !== undefined;
   const q1 = answer('BC05-Q1',
-    `Lô này phát thải ${fmt(total.value)} tCO₂e, tức ${fmt(perUnit.value)} kgCO₂e mỗi sản phẩm${perKg.value === null || perKg.value === undefined ? '' : ` và ${fmt(perKg.value)} kgCO₂e mỗi kg hàng`}.`,
-    [{ text: `Tổng ${fmt(total.value)} tCO₂e`, ref: 'KPI-01' }, { text: `${fmt(perUnit.value)} kgCO₂e/sản phẩm`, ref: 'KPI-02' }], [], 'ok', 'medium');
+    `Lô này phát thải ${fmt(total.value, 2)} tCO₂e, tức ${fmt(perUnit.value, 2)} kgCO₂e mỗi sản phẩm${hasPerKg ? ` và ${fmt(perKg.value, 2)} kgCO₂e mỗi kg hàng` : ''}.`,
+    [{ text: `Tổng ${fmt(total.value, 2)} tCO₂e`, ref: 'KPI-01' }, { text: `${fmt(perUnit.value, 2)} kgCO₂e/sản phẩm`, ref: 'KPI-02' },
+      ...(hasPerKg ? [{ text: `${fmt(perKg.value, 2)} kgCO₂e/kg hàng`, ref: 'KPI-03' }] : [])], [], 'ok', 'medium');
   const q2 = !heaviest
     ? answer('BC05-Q2', `Sản xuất ${fmt(production.value)} tCO₂e; chưa có chặng vận chuyển nào được ghi cho lô.`, [{ text: 'Chưa có chặng vận chuyển', ref: 'KPI-05' }],
       ['Nhập các chặng vận chuyển của lô'], 'missing', 'low')
     : answer('BC05-Q2',
-      `Sản xuất ${fmt(production.value)} tCO₂e, vận chuyển ${fmt(transport.value, 2)} tCO₂e; ${heaviest.mode.toLowerCase()} nặng nhất (${fmt(heaviest.sharePct)}% phần vận chuyển).`,
-      [{ text: `Sản xuất ${fmt(production.value)} tCO₂e`, ref: 'KPI-04' }, { text: `${heaviest.mode}: ${fmt(heaviest.co2eKg)} kgCO₂e`, ref: heaviest.ref }], [], 'ok', 'medium');
+      `Sản xuất ${fmt(production.value, 2)} tCO₂e, vận chuyển ${fmt(transport.value, 2)} tCO₂e; ${heaviest.mode.toLowerCase()} nặng nhất (${fmt(heaviest.sharePct)}% phần vận chuyển).`,
+      [{ text: `Sản xuất ${fmt(production.value, 2)} tCO₂e`, ref: 'KPI-04' }, { text: `Vận chuyển ${fmt(transport.value, 2)} tCO₂e`, ref: 'KPI-05' },
+        { text: `${heaviest.mode}: ${fmt(heaviest.co2eKg, 2)} kgCO₂e`, ref: heaviest.ref }], [], 'ok', 'medium');
   const q3 = answer('BC05-Q3',
     `Sản xuất tính theo số lượng × PCF từng sản phẩm; vận chuyển chia ${String(allocation?.value || 'theo số lượng').charAt(0).toLowerCase()}${String(allocation?.value || 'theo số lượng').slice(1)}.`,
     [{ text: allocation ? allocation.value : 'Theo số lượng', ref: allocation?.ref || 'PHANBO' }], [], 'ok', 'medium');
@@ -249,7 +272,8 @@ function bc05(pack) {
     ? answer('BC05-Q4', 'Chưa có lô trước cùng sản phẩm để so sánh.', [{ text: 'Không có lô trước', ref: 'KPI-02' }], [], 'missing', 'low')
     : answer('BC05-Q4',
       `Mỗi sản phẩm ${direction(perUnit.changePct)} so với trung bình các lô trước; nên xem lại cơ cấu sản phẩm và các chặng của lô.`,
-      [{ text: `Lô này ${fmt(perUnit.value, 2)} kgCO₂e/sp`, ref: 'KPI-02' }, { text: `Các lô trước ${fmt(perUnit.previous, 2)} kgCO₂e/sp`, ref: 'KPI-02' }],
+      [{ text: `Lô này ${fmt(perUnit.value, 2)} kgCO₂e/sp; trung bình các lô trước ${fmt(perUnit.previous, 2)}`, ref: 'KPI-02' },
+        ...table(pack, 'SOSANH').slice(1, 3).map((r) => ({ text: `${r.reference}: ${fmt(r.perUnitKg, 2)} kgCO₂e/sp`, ref: r.ref }))],
       [], perUnit.status, 'medium');
   return [q1, q2, q3, q4, qualityAnswer('BC05-Q5', pack), actionAnswer('BC05-Q6', pack)];
 }
@@ -294,7 +318,7 @@ function bc10(pack) {
   const q1 = notMet.length
     ? answer('BC10-Q1', `Chưa nên gửi ngay: mới đáp ứng ${fmt(met.value, 0)} yêu cầu của bên nhận, ${fmt(coverage.value)}% mục tính đủ chứng từ.`,
       [{ text: `${fmt(met.value, 0)} yêu cầu đã đáp ứng`, ref: 'KPI-04' }, { text: `${fmt(coverage.value)}% mục tính đủ chứng từ`, ref: 'KPI-01' }],
-      [notMet[0].request], 'risk', 'medium')
+      [notMet[0].action || notMet[0].request], 'risk', 'medium')
     : answer('BC10-Q1', 'Gói đã có câu trả lời cho các yêu cầu bên nhận thường hỏi; người phụ trách nên xem lại lần cuối trước khi gửi.',
       [{ text: `${fmt(met.value, 0)} yêu cầu đã đáp ứng`, ref: 'KPI-04' }], [], 'ok', 'medium');
   const q2 = terms.length
@@ -304,12 +328,12 @@ function bc10(pack) {
     : answer('BC10-Q2', 'Mọi mục tính đều đã có chứng từ hoạt động và chứng từ hệ số.', [{ text: `${fmt(coverage.value)}% mục tính đủ chứng từ`, ref: 'KPI-01' }], [], 'ok', 'medium');
   const q3 = notMet.length
     ? answer('BC10-Q3', `Bên nhận nhiều khả năng sẽ hỏi: ${notMet.slice(0, 2).map((r) => r.request.charAt(0).toLowerCase() + r.request.slice(1)).join('; ')}.`,
-      notMet.slice(0, 3).map((r) => ({ text: `${r.request}: ${r.status}`, ref: r.ref })), notMet.slice(0, 2).map((r) => r.request), 'watch', 'medium')
+      notMet.slice(0, 3).map((r) => ({ text: `${r.request}: ${r.status}`, ref: r.ref })), notMet.slice(0, 2).map((r) => r.action).filter(Boolean), 'watch', 'medium')
     : answer('BC10-Q3', 'Gói đã có câu trả lời cho các câu hỏi thường gặp của bên nhận.', [{ text: 'Mọi yêu cầu đã đáp ứng', ref: 'KPI-04' }], [], 'ok', 'medium');
   const staleRow = factors.find((r) => /^Lần tính PCF của gói/.test(r.item));
   const issues = [
     ...(stale.value ? [{ text: `Gói dùng lần tính cũ: ${staleRow ? staleRow.status : ''}`.trim(), ref: staleRow?.ref || 'KPI-06' }] : []),
-    ...evidence.slice(0, 2).map((e) => ({ text: `${e.name}: ${e.issue}`, ref: e.ref }))
+    ...evidence.map((e) => ({ text: `${e.name}: ${e.issue}`, ref: e.ref }))
   ];
   const q4 = issues.length
     ? answer('BC10-Q4', `Có ${fmt(problems.value, 0)} chứng từ có vấn đề${stale.value ? ' và gói chưa khớp lần tính PCF mới nhất' : ''}.`, issues,
@@ -326,7 +350,7 @@ function sampleAssessment(definition, pack) {
   const summary = answers
     .filter((a) => a.status !== 'missing')
     .slice(0, 4)
-    .map((a) => ({ statement: a.conclusion, status: a.status, refs: a.evidence.map((e) => e.ref).filter(Boolean).slice(0, 2) }));
+    .map((a) => ({ statement: a.conclusion, status: a.status, refs: [...new Set(a.evidence.map((e) => e.ref).filter(Boolean))].slice(0, 2) }));
   const topGaps = pack.quality.gaps.slice(0, 4);
   const repeated = (action) => topGaps.filter((g) => g.action === action).length > 1;
   const recommendations = topGaps.map((g) => ({
