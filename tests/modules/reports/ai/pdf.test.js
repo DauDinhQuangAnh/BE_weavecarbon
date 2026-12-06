@@ -10,6 +10,7 @@ const { getDefinition } = require('../../../../src/modules/reports/ai/definition
 const PARAMS = {
   'BC-01': { period: '2026-11' },
   'BC-02': { reportingYear: 2025 },
+  'BC-03': { reportingYear: 2025 },
   'BC-04': { mode: 'single' },
   'BC-09': { purpose: 'general', asOf: '2026-12-04' }
 };
@@ -29,7 +30,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-04', 'BC-09'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-09'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -44,6 +45,15 @@ describe('renderPdf', () => {
     const { text, definition } = await render('BC-01');
     for (const q of definition.questions) expect(text).toContain(q.text.slice(0, 30));
     expect(text).toContain('Phát thải');
+  });
+
+  test('BC-03 special page: Scope chart, base-year table and the separate offsets / removals / biogenic block', async () => {
+    const { text } = await render('BC-03');
+    expect(text).toContain('Phát thải theo Scope');
+    expect(text).toContain('So với năm cơ sở');
+    expect(text).toContain('Phát thải sinh học, loại bỏ và bù trừ');
+    expect(text).toContain('không trừ vào tổng');
+    expect(text).toContain('Tín chỉ bù trừ đã hủy (offsets)');
   });
 
   test('real data PDF has no DEMO mark', async () => {

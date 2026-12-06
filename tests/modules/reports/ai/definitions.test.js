@@ -3,8 +3,8 @@ const { sha256Hex, canonicalJson } = require('../../../../src/modules/reports/ai
 const { getSampleSource } = require('../../../../src/modules/reports/ai/sampleSources');
 
 describe('AI report definitions', () => {
-  test('exposes exactly the four wave-1 reports in catalog order', () => {
-    expect(listDefinitions().map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-04', 'BC-09']);
+  test('exposes the wave-1 and wave-2 reports in catalog order', () => {
+    expect(listDefinitions().map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10']);
   });
 
   test('question ids follow the spec numbering', () => {
@@ -51,7 +51,7 @@ describe('hashing', () => {
 });
 
 describe('sample sources', () => {
-  test.each(['BC-01', 'BC-02', 'BC-04', 'BC-09'])('%s sample is flagged as sample data', (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10'])('%s sample is flagged as sample data', (code) => {
     const source = getSampleSource(code, {});
     expect(source.isSample).toBe(true);
     expect(source.company.name).toBe('Công ty Dệt May Mẫu (DEMO)');
@@ -76,7 +76,7 @@ describe('publicDefinitions', () => {
   const { publicDefinitions } = require('../../../../src/modules/reports/ai/definitions');
   test('exposes params and question text only', () => {
     const list = publicDefinitions();
-    expect(list.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-04', 'BC-09']);
+    expect(list.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10']);
     expect(Object.keys(list[0].questions[0]).sort()).toEqual(['id', 'text']);
     expect(list[0]).not.toHaveProperty('never');
   });

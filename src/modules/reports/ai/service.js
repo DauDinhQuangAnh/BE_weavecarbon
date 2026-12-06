@@ -39,6 +39,12 @@ function normalizeParams(code, raw = {}) {
       const caseReference = String(p.caseReference || '').trim().slice(0, 120);
       return { value: { reportingYear: year, ...(caseReference ? { caseReference } : {}) } };
     }
+    case 'BC-03': {
+      const year = Number(p.reportingYear);
+      if (!Number.isInteger(year) || year < 2020 || year > 2100) return { error: 'Năm kiểm kê là bắt buộc (2020–2100).' };
+      const inventoryReference = String(p.inventoryReference || '').trim().slice(0, 120);
+      return { value: { reportingYear: year, ...(inventoryReference ? { inventoryReference } : {}) } };
+    }
     case 'BC-04': {
       const mode = p.mode === 'portfolio' ? 'portfolio' : 'single';
       const productId = String(p.productId || '').trim();

@@ -528,6 +528,23 @@ function specialBlock(l, snapshot) {
         { key: 'origin', label: 'Xuất xứ', width: 1.6 }, { key: 'estimatedKgco2e', label: 'kgCO₂e/sp', width: 1.6, align: 'right', format: (v) => fmt(v, 3) }
       ], sp.topMaterials || []);
     }
+  } else if (code === 'BC-03') {
+    const { doc } = l;
+    l.pageTitle('Phát thải theo Scope');
+    l.hbars(sp.scopeBars || [], { unit: 'tCO₂e', maxItems: 4 });
+    l.h2('So với năm cơ sở');
+    l.table([
+      { key: 'item', label: 'Chỉ tiêu', width: 3 },
+      { key: 'value', label: 'Giá trị', width: 1.3, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
+      { key: 'unit', label: 'Đơn vị', width: 0.9 }, { key: 'note', label: 'Ghi chú', width: 3.6 }
+    ], sp.baseYear || []);
+    l.h2('Phát thải sinh học, loại bỏ và bù trừ — báo cáo tách riêng, không trừ vào tổng');
+    l.table([
+      { key: 'item', label: 'Khoản mục', width: 3.2 },
+      { key: 'tco2e', label: 'tCO₂e', width: 1.3, align: 'right', format: (v) => fmt(v, 2) },
+      { key: 'note', label: 'Cách trình bày', width: 4 }
+    ], sp.separate || []);
+    doc.y += 2;
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

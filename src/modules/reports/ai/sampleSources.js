@@ -131,6 +131,113 @@ function bc02Sample() {
   };
 }
 
+function bc03Sample() {
+  const ev = (n) => `sample-ghg-ev-${n}`;
+  const row = (sourceReference, facilityReference, scope, category, accountingMethod, activityValue, activityUnit, emissionFactor, factorUnit, factorSource, evidence) => ({
+    sourceReference, facilityReference, scope, category, gas: 'CO2e', accountingMethod, activityValue, activityUnit, emissionFactor, factorUnit,
+    factorSource, factorVersion: '2025', gwpBasis: 'IPCC AR5', calculatedCo2eKg: round(activityValue * emissionFactor, 4),
+    recordStatus: 'verified', evidenceDocumentIds: evidence
+  });
+  const activities = [
+    row('S1-DIESEL-LA', 'FAC-LA', 'scope1', 'stationary_combustion', 'location_based', 25400, 'L', FUEL_EF.diesel, 'kg CO2e/L', 'IPCC 2006 (mẫu)', [ev(1)]),
+    row('S1-LPG-LA', 'FAC-LA', 'scope1', 'stationary_combustion', 'location_based', 3600, 'L', FUEL_EF.lpg, 'kg CO2e/L', 'IPCC 2006 (mẫu)', [ev(2)]),
+    row('S1-XE-TAI', 'FAC-BD', 'scope1', 'mobile_combustion', 'location_based', 4627, 'L', FUEL_EF.diesel, 'kg CO2e/L', 'IPCC 2006 (mẫu)', [ev(3)]),
+    row('S2-GRID-BD', 'FAC-BD', 'scope2', 'purchased_electricity', 'location_based', 928800, 'kWh', GRID_EF, 'kg CO2e/kWh', GRID_EF_SOURCE, [ev(4)]),
+    row('S2-GRID-LA', 'FAC-LA', 'scope2', 'purchased_electricity', 'location_based', 569200, 'kWh', GRID_EF, 'kg CO2e/kWh', GRID_EF_SOURCE, [ev(5)]),
+    row('S2-MB-BD', 'FAC-BD', 'scope2', 'purchased_electricity', 'market_based', 928800, 'kWh', 0.4821, 'kg CO2e/kWh', 'Hệ số nhà cung cấp điện + I-REC (mẫu)', [ev(6)]),
+    row('S2-MB-LA', 'FAC-LA', 'scope2', 'purchased_electricity', 'market_based', 569200, 'kWh', GRID_EF, 'kg CO2e/kWh', 'Hệ số còn lại = lưới (mẫu)', [ev(5)]),
+    row('S3-VAI', 'FAC-BD', 'scope3', 'purchased_goods_and_services', 'location_based', 245000, 'kg vải', 10, 'kg CO2e/kg', 'Cơ sở dữ liệu ngành (mẫu)', [ev(7)]),
+    row('S3-VC-DAU-VAO', 'FAC-BD', 'scope3', 'upstream_transportation', 'location_based', 1860000, 't.km', 0.1, 'kg CO2e/t.km', 'GLEC (mẫu)', [ev(8)]),
+    row('S3-CONG-TAC', 'FAC-BD', 'scope3', 'business_travel', 'location_based', 143333, 'p.km', 0.15, 'kg CO2e/p.km', 'DEFRA 2025 (mẫu)', [])
+  ];
+  const sumBy = (pick) => round(activities.filter(pick).reduce((t, a) => t + a.calculatedCo2eKg, 0), 4);
+  const scope1 = sumBy((a) => a.scope === 'scope1');
+  const s2Loc = sumBy((a) => a.scope === 'scope2' && a.accountingMethod === 'location_based');
+  const s2Mkt = sumBy((a) => a.scope === 'scope2' && a.accountingMethod === 'market_based');
+  const scope3 = sumBy((a) => a.scope === 'scope3');
+  return {
+    reportingYear: 2025,
+    inventory: {
+      inventory_reference: 'GHG-DN-2025', revision: 2, automated_status: 'inventory_review_required',
+      ruleset_version: 'R13-GHGP-2004-S2-2015-ISO14064-1-2018-1',
+      reporting_period_start: '2025-01-01', reporting_period_end: '2025-12-31', inventory_date: '2026-11-25',
+      input_snapshot: {
+        reportingEntityName: 'Công ty Dệt May Mẫu (DEMO)',
+        intendedUse: 'Báo cáo cho buyer và chuẩn bị thẩm tra độc lập',
+        organizationalBoundary: {
+          approach: 'operational_control', description: 'Gồm các cơ sở doanh nghiệp trực tiếp vận hành.',
+          entities: [
+            { reference: 'ENT-01', name: 'Công ty Dệt May Mẫu (DEMO)', ownershipPercent: 100, included: true, rationale: 'Công ty mẹ, trực tiếp vận hành.' },
+            { reference: 'ENT-02', name: 'Công ty liên kết bao bì (mẫu)', ownershipPercent: 30, included: false, rationale: 'Không kiểm soát vận hành.' }
+          ]
+        },
+        facilities: [
+          { reference: 'FAC-BD', name: 'Nhà máy may Bình Dương', country: 'VN', included: true, rationale: 'Cơ sở sản xuất chính.' },
+          { reference: 'FAC-LA', name: 'Xưởng nhuộm Long An', country: 'VN', included: true, rationale: 'Mua lại tháng 3/2025, đưa vào ranh giới từ năm 2025.' }
+        ],
+        operationalBoundary: {
+          scope1: [
+            { category: 'stationary_combustion', status: 'quantified', rationale: 'Lò hơi và máy sấy.' },
+            { category: 'mobile_combustion', status: 'quantified', rationale: 'Xe tải nội bộ.' },
+            { category: 'fugitive_emissions', status: 'excluded', rationale: 'Chưa có sổ nạp gas máy lạnh.' }
+          ],
+          scope2: [{ category: 'purchased_electricity', status: 'quantified', rationale: 'Điện lưới cho cả hai cơ sở.' }],
+          scope3Claim: 'screened',
+          scope3: [
+            { category: 'purchased_goods_and_services', status: 'quantified', rationale: 'Vải và phụ liệu mua vào.' },
+            { category: 'upstream_transportation', status: 'quantified', rationale: 'Vận chuyển nguyên liệu đầu vào.' },
+            { category: 'business_travel', status: 'quantified', rationale: 'Vé máy bay công tác.' },
+            { category: 'employee_commuting', status: 'excluded', rationale: 'Chưa khảo sát đi lại của nhân viên.' },
+            { category: 'waste_generated', status: 'not_relevant', rationale: 'Chất thải do đơn vị thu gom tính trong phí dịch vụ.' }
+          ]
+        },
+        baseYear: { year: 2023, emissionsKgCo2e: 912000, recalculationPolicy: 'Tính lại năm cơ sở khi thay đổi cấu trúc hoặc phương pháp làm tổng thay đổi từ 5% trở lên.',
+          significanceThresholdPercent: 5, structuralChanges: 'Mua lại Xưởng nhuộm Long An (03/2025); năm cơ sở 2023 chưa gồm cơ sở này.' },
+        scope2Accounting: { marketBasedApplicable: true, marketBasedMethod: 'Hệ số nhà cung cấp + chứng chỉ I-REC cho Nhà máy Bình Dương', locationBasedFactorVersion: '2023', gwpBasis: 'IPCC AR5' },
+        dataCompletenessPercent: 92,
+        uncertaintyAssessment: 'Ước tính định tính: Scope 1–2 thấp, Scope 3 cao.',
+        biogenicCo2Kg: 3200, removalsCo2Kg: 0, offsetsRetiredKgCo2e: 50000,
+        exclusions: [
+          { source: 'Phát thải rò rỉ gas lạnh (Scope 1)', rationale: 'Chưa có sổ nạp gas', estimatedImpactPercent: 0.8 },
+          { source: 'Đi lại của nhân viên (Scope 3)', rationale: 'Chưa khảo sát', estimatedImpactPercent: 1.5 }
+        ],
+        assurance: { verifiedLanguageRequested: false, providerName: '', level: '', statementDate: null }
+      },
+      activity_snapshot: activities,
+      result_snapshot: {
+        automatedStatus: 'inventory_review_required',
+        totals: { scope1KgCo2e: scope1, scope2LocationBasedKgCo2e: s2Loc, scope2MarketBasedKgCo2e: s2Mkt, scope3KgCo2e: scope3,
+          biogenicCo2Kg: 3200, removalsCo2Kg: 0, offsetsRetiredKgCo2e: 50000, grossScope1AndLocationScope2KgCo2e: round(scope1 + s2Loc, 4) },
+        findings: [
+          { code: 'GHG_SOURCE_EXCLUDED', severity: 'specialist', message: 'fugitive_emissions is explicitly excluded; the report must remain qualified.' },
+          { code: 'GHG_DATA_INCOMPLETE', severity: 'specialist', message: 'Inventory completeness is below 100%; disclose and resolve material gaps.' }
+        ],
+        missingInputs: [],
+        assuranceStatus: 'not_independently_verified'
+      },
+      evidence_snapshot: [
+        { id: ev(1), name: 'Hóa đơn diesel 2025', status: 'locked' }, { id: ev(2), name: 'Hóa đơn LPG 2025', status: 'uploaded' },
+        { id: ev(3), name: 'Sổ nhiên liệu xe tải', status: 'locked' }, { id: ev(4), name: 'Hóa đơn điện Bình Dương 2025', status: 'locked' },
+        { id: ev(5), name: 'Hóa đơn điện Long An 2025', status: 'verified' }, { id: ev(6), name: 'Chứng chỉ I-REC 2025', status: 'locked' },
+        { id: ev(7), name: 'Bảng kê mua vải 2025', status: 'uploaded' }, { id: ev(8), name: 'Bảng kê vận chuyển đầu vào', status: 'uploaded' }
+      ]
+    },
+    review: null,
+    previousInventory: { reportingYear: 2024, totals: { scope1KgCo2e: 70120, scope2LocationBasedKgCo2e: 901300, scope2MarketBasedKgCo2e: 760400, scope3KgCo2e: 2489000, grossScope1AndLocationScope2KgCo2e: 971420 } },
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'S1-DIESEL-LA', data_quality_level: 'L4', overall_score: 4.0 },
+      { subject_type: 'activity', subject_reference: 'S1-LPG-LA', data_quality_level: 'L2', overall_score: 2.2 },
+      { subject_type: 'activity', subject_reference: 'S2-GRID-BD', data_quality_level: 'L4', overall_score: 4.3 },
+      { subject_type: 'activity', subject_reference: 'S2-GRID-LA', data_quality_level: 'L4', overall_score: 4.1 },
+      { subject_type: 'activity', subject_reference: 'S3-VAI', data_quality_level: 'L2', overall_score: 2.4 },
+      { subject_type: 'activity', subject_reference: 'S3-VC-DAU-VAO', data_quality_level: 'L3', overall_score: 3.0 }
+    ],
+    dataGaps: [
+      { data_group: 'Số liệu vải từ nhà cung cấp (Scope 3)', current_status: 'proxy', risk_level: 'high', required_action: 'Xin số liệu phát thải thực tế từ 3 nhà cung cấp vải lớn nhất', deadline: '2027-01-31' }
+    ]
+  };
+}
+
 function bc04Sample() {
   const products = [
     { id: 'sample-p1', sku: 'AT-COT-01', name: 'Áo thun cotton', category: 'Áo', weight_kg: 0.22, materials_co2e: 3.1, production_co2e: 0.95, transport_co2e: 0.42, packaging_co2e: 0.08, data_confidence_score: 72,
@@ -202,7 +309,7 @@ function bc09Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-04': bc04Sample, 'BC-09': bc09Sample };
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-09': bc09Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

@@ -158,3 +158,52 @@ describe('BC-01 approved Scope 1/2 activities (sync with GHG inventory)', () => 
     expect(pp8.value).toMatch(/hóa đơn điện\/nhiên liệu/);
   });
 });
+
+describe('BC-03 corporate inventory loader', () => {
+  const inventory = {
+    id: 'inv-1', inventory_reference: 'GHG-2025', revision: 2, reporting_period_start: '2025-01-01', reporting_period_end: '2025-12-31',
+    input_snapshot: { organizationalBoundary: { approach: 'operational_control' }, facilities: [] }, activity_snapshot: [],
+    result_snapshot: { totals: { scope1KgCo2e: 1000, scope2LocationBasedKgCo2e: 2000, grossScope1AndLocationScope2KgCo2e: 3000 }, findings: [] },
+    evidence_snapshot: []
+  };
+
+  test('reads the latest inventory of the year, its latest review and the previous year totals — all scoped to the company', async () => {
+    const db = fakeDb({
+      companies: [{ name: 'ACME' }],
+      corporate_ghg_inventory_reviews: [{ decision: 'approved_for_internal_report', created_at: '2026-11-30' }],
+      corporate_ghg_inventory_revisions: (sql, params) => (params[1] === 2024 ? [{ result_snapshot: { totals: { grossScope1AndLocationScope2KgCo2e: 2500 } } }] : [inventory]),
+      industrial_dql_assessments: [],
+      data_gaps: [
+        { data_group: 'Số liệu Scope 3 nhà cung cấp', current_status: 'proxy', regulation_tag: 'ghg_protocol' },
+        { data_group: 'Nhãn sợi', current_status: 'missing', regulation_tag: 'textile_label' },
+        { data_group: 'Kiểm kê doanh nghiệp — hóa đơn điện', current_status: 'verified', regulation_tag: 'iso14064' }
+      ]
+    });
+    const result = await loadSource(db, 'BC-03', COMPANY_ID, { reportingYear: 2025 });
+    expect(result.ok).toBe(true);
+    expect(result.source.inventory.inventory_reference).toBe('GHG-2025');
+    expect(result.source.review.decision).toBe('approved_for_internal_report');
+    expect(result.source.previousInventory).toEqual({ reportingYear: 2024, totals: { grossScope1AndLocationScope2KgCo2e: 2500 } });
+    expect(result.source.dataGaps.map((g) => g.data_group)).toEqual(['Số liệu Scope 3 nhà cung cấp']);
+    for (const call of db.calls) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+    const reviewCall = db.calls.find((c) => /corporate_ghg_inventory_reviews/.test(c.sql));
+    expect(reviewCall.params[1]).toBe('inv-1');
+  });
+
+  test('filters by inventory reference when given', async () => {
+    const db = fakeDb({ companies: [{ name: 'ACME' }], corporate_ghg_inventory_revisions: [inventory] });
+    await loadSource(db, 'BC-03', COMPANY_ID, { reportingYear: 2025, inventoryReference: 'GHG-2025' });
+    const call = db.calls.find((c) => /corporate_ghg_inventory_revisions/.test(c.sql) && c.params[1] === 2025);
+    expect(call.sql).toMatch(/inventory_reference = \$3/);
+    expect(call.params[2]).toBe('GHG-2025');
+  });
+
+  test('blocked when the year has no inventory', async () => {
+    const db = fakeDb({ companies: [{ name: 'ACME' }], corporate_ghg_inventory_revisions: [] });
+    const result = await loadSource(db, 'BC-03', COMPANY_ID, { reportingYear: 2025 });
+    expect(result).toMatchObject({ ok: false, code: 'AI_REPORT_NO_INVENTORY' });
+  });
+});

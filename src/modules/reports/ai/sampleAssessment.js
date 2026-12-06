@@ -134,6 +134,59 @@ function bc02(pack) {
   ];
 }
 
+function bc03(pack) {
+  const gross = kpi(pack, 'KPI-01');
+  const s1 = kpi(pack, 'KPI-02');
+  const s2 = kpi(pack, 'KPI-03');
+  const s3 = kpi(pack, 'KPI-05');
+  const base = kpi(pack, 'KPI-06');
+  const scopes = [s1, s2, s3].filter((k) => k && k.value !== null && k.value !== undefined);
+  const largest = scopes.reduce((a, b) => (b.value > a.value ? b : a), scopes[0]);
+  const change = direction(gross.changePct);
+  const q1 = answer('BC03-Q1',
+    `Scope 1 + 2 năm nay ${fmt(gross.value)} tCO₂e${change ? ` (${change})` : ''}; ${largest.label} lớn nhất: ${fmt(largest.value)} tCO₂e.`,
+    [{ text: `Scope 1 + 2: ${fmt(gross.value)} tCO₂e`, ref: 'KPI-01' }, { text: `${largest.label}: ${fmt(largest.value)} tCO₂e`, ref: largest.id }],
+    [], gross.status, 'medium');
+
+  const baseRows = table(pack, 'NAMCOSO');
+  const recalc = baseRows.find((r) => r.item === 'Cần xem xét tính lại năm cơ sở');
+  const needsRecalc = /^Có/.test(recalc?.note || '');
+  const q2 = base.value === null || base.value === undefined
+    ? answer('BC03-Q2', 'Chưa có số liệu năm cơ sở nên chưa so sánh được.', [{ text: 'Thiếu năm cơ sở', ref: 'KPI-06' }], ['Chọn năm cơ sở và ghi phát thải năm cơ sở trong bản kiểm kê'], 'missing', 'low')
+    : answer('BC03-Q2',
+      `Scope 1 + 2 ${direction(base.value)} so với năm cơ sở; ${needsRecalc ? 'có thay đổi cấu trúc nên cần xem xét tính lại năm cơ sở' : 'chưa ghi nhận thay đổi cấu trúc hay phương pháp'}.`,
+      [{ text: `Thay đổi ${fmt(base.value)}%`, ref: 'KPI-06' }, ...(recalc ? [{ text: recalc.note, ref: recalc.ref }] : [])],
+      needsRecalc ? ['Đánh giá ảnh hưởng của thay đổi cấu trúc so với ngưỡng tính lại năm cơ sở'] : [], needsRecalc ? 'watch' : base.status, 'medium');
+
+  const [loc, mkt] = table(pack, 'SCOPE2');
+  const q3 = !mkt || mkt.tco2e === null || mkt.tco2e === undefined
+    ? answer('BC03-Q3', 'Mới có Scope 2 theo lưới điện; cách tính theo hợp đồng mua điện chưa áp dụng.', [{ text: `Theo lưới điện ${fmt(loc?.tco2e)} tCO₂e`, ref: loc?.ref || 'SCOPE2' }],
+      ['Ghi nhận hợp đồng mua điện hoặc chứng chỉ điện tái tạo nếu có'], 'watch', 'medium')
+    : answer('BC03-Q3',
+      `Theo hợp đồng ${fmt(mkt.tco2e)} tCO₂e, ${mkt.diffTco2e < 0 ? 'thấp' : 'cao'} hơn theo lưới điện ${fmt(Math.abs(mkt.diffTco2e))} tCO₂e do dùng hệ số theo hợp đồng / chứng chỉ điện.`,
+      [{ text: `Theo lưới điện ${fmt(loc.tco2e)} tCO₂e`, ref: loc.ref }, { text: `Theo hợp đồng ${fmt(mkt.tco2e)} tCO₂e`, ref: mkt.ref }], [], 'ok', 'medium');
+
+  const s3rows = table(pack, 'SCOPE3');
+  const counted = s3rows.filter((r) => r.decision === 'Đã tính');
+  const excluded = s3rows.filter((r) => r.decision === 'Loại trừ');
+  const estimates = s3rows.filter((r) => r.decision === 'Nguồn loại trừ' && r.impactPct !== null && r.impactPct !== undefined);
+  const q4 = !s3rows.length
+    ? answer('BC03-Q4', 'Bản kiểm kê không gồm Scope 3.', [{ text: 'Không có hạng mục Scope 3', ref: 'KPI-05' }], ['Sàng lọc các hạng mục Scope 3 lớn nhất (nguyên liệu mua vào, vận chuyển)'], 'missing', 'low')
+    : answer('BC03-Q4',
+      `Đã tính ${counted.length} hạng mục Scope 3${excluded.length ? `; loại trừ ${excluded.length} hạng mục, gồm ${excluded[0].category.toLowerCase()}` : ''}.`,
+      [...counted.slice(0, 1).map((r) => ({ text: `${r.category}: ${fmt(r.tco2e)} tCO₂e`, ref: r.ref })),
+        ...estimates.slice(0, 2).map((r) => ({ text: `${r.category}: ước tính ${fmt(r.impactPct)}%`, ref: r.ref }))],
+      excluded.length ? [`Ước tính lại phần loại trừ: ${excluded[0].category}`] : [], excluded.length ? 'watch' : 'ok', 'medium');
+
+  const high = pack.quality.gaps.filter((g) => g.risk === 'Cao');
+  const q5gaps = (high.length ? high : pack.quality.gaps).slice(0, 2);
+  const q5 = answer('BC03-Q5',
+    q5gaps.length ? `Phần dễ bị hỏi nhất là ${q5gaps.map((g) => g.group.charAt(0).toLowerCase() + g.group.slice(1)).join(' và ')}.` : 'Chưa thấy điểm yếu lớn; vẫn nên chuẩn bị chứng từ gốc cho từng nguồn.',
+    [{ text: `Còn ${pack.quality.gaps.length} khoảng trống dữ liệu`, ref: 'QUALITY' }], q5gaps.map((g) => g.action), q5gaps.length ? 'watch' : 'ok', confidenceFrom(pack.quality));
+
+  return [q1, q2, q3, q4, q5, qualityAnswer('BC03-Q6', pack), actionAnswer('BC03-Q7', pack)];
+}
+
 function bc04(pack) {
   const portfolio = table(pack, 'DANHMUC');
   const stage = kpi(pack, 'KPI-02');
@@ -196,7 +249,7 @@ function bc09(pack) {
   ];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-04': bc04, 'BC-09': bc09 };
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-09': bc09 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

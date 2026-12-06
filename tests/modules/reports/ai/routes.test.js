@@ -36,11 +36,11 @@ describe('AI reports routes', () => {
   beforeAll(async () => { ctx = await startApp(); });
   afterAll(() => new Promise((resolve) => ctx.server.close(resolve)));
 
-  test('GET /definitions lists the four reports with params and questions', async () => {
+  test('GET /definitions lists all reports with params and questions', async () => {
     const res = await ctx.call('/definitions');
     const json = await res.json();
     expect(res.status).toBe(200);
-    expect(json.data.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-04', 'BC-09']);
+    expect(json.data.map((d) => d.code)).toEqual(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10']);
     expect(json.data[0].questions.length).toBe(7);
     expect(json.data[0].params[0].key).toBe('period');
   });

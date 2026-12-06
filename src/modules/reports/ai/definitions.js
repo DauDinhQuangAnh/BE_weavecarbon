@@ -1,5 +1,5 @@
 /**
- * Định nghĩa các loại Báo cáo AI (Đợt 1).
+ * Định nghĩa các loại Báo cáo AI (Đợt 1: BC-01, 02, 04, 09; Đợt 2: BC-03, 05, 10).
  * Nội dung câu hỏi lấy nguyên văn từ docs/superpowers/specs/2026-12-04-ai-reports-design.md (Phần 3).
  */
 
@@ -70,6 +70,35 @@ const DEFINITIONS = [
       'WeaveCarbon không nộp hồ sơ cho cơ quan quản lý và không thay thế đơn vị thẩm định.'
     ],
     references: ['Mẫu 06 — Thông tư 17/2022/TT-BTNMT', 'Thông tư 38/2023/TT-BCT', 'Nghị định 06/2022/NĐ-CP, 119/2025/NĐ-CP, 83/2026/NĐ-CP', 'Quyết định 13/2024/QĐ-TTg, 42/2026/QĐ-TTg']
+  },
+  {
+    code: 'BC-03',
+    title: 'Kiểm kê khí nhà kính cấp doanh nghiệp',
+    shortTitle: 'Kiểm kê KNK doanh nghiệp',
+    purpose: 'Bức tranh phát thải cả năm của toàn doanh nghiệp theo GHG Protocol / ISO 14064-1, phục vụ buyer, báo cáo ESG và chuẩn bị thẩm tra.',
+    audience: 'Ban giám đốc, phụ trách ESG; thường gửi buyer hoặc bên thẩm tra — mỗi năm.',
+    subject: 'company',
+    params: [
+      { key: 'reportingYear', label: 'Năm kiểm kê', type: 'year', required: true },
+      { key: 'inventoryReference', label: 'Mã bản kiểm kê', type: 'text', required: false, help: 'Để trống = bản kiểm kê mới nhất của năm.' }
+    ],
+    questions: questions('BC03', [
+      { text: 'Tóm lại, năm nay doanh nghiệp phát thải bao nhiêu, Scope nào lớn nhất?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'So với năm cơ sở, phát thải thay đổi thế nào? Có cần tính lại năm cơ sở không (do đổi ranh giới hoặc phương pháp)?', basis: 'Sheet So với năm cơ sở' },
+      { text: 'Scope 2 tính theo hai cách khác nhau bao nhiêu, vì sao?', basis: 'Sheet Scope 2 hai cách + Theo Scope & khí' },
+      { text: 'Scope 3 đã tính những hạng mục nào, loại trừ hạng mục nào, phần loại trừ có đáng kể không?', basis: 'Sheet Scope 3 hạng mục' },
+      { text: 'Nếu đưa đi thẩm tra độc lập, phần nào dễ bị hỏi nhất?', basis: 'Khoảng trống + chất lượng dữ liệu theo nguồn' },
+      Q_DL,
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Trừ lượng bù trừ (offset), lượng loại bỏ hay CO₂ sinh học vào tổng phát thải',
+      'Nói bản kiểm kê "đã được thẩm tra" khi chưa có bản ghi thẩm tra thật', 'Gộp Scope 3 sàng lọc với Scope 1–2 thành một con số chung'],
+    scopeNotes: [
+      'Số liệu lấy nguyên từ bản kiểm kê KNK doanh nghiệp đã lập trên WeaveCarbon (ranh giới, năm cơ sở, Scope 3 theo đúng bản kiểm kê).',
+      'Tổng phát thải là tổng gộp; CO₂ sinh học, lượng loại bỏ và tín chỉ bù trừ báo cáo tách riêng, không trừ vào tổng.',
+      'Bản kiểm kê nội bộ; chỉ được gọi là đã thẩm tra khi có bản ghi thẩm tra độc lập kèm chứng từ.'
+    ],
+    references: ['GHG Protocol Corporate Standard (2004)', 'GHG Protocol Scope 2 Guidance (2015)', 'GHG Protocol Scope 3 Standard', 'ISO 14064-1:2018']
   },
   {
     code: 'BC-04',

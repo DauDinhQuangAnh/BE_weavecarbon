@@ -8,6 +8,7 @@ describe('common snapshot shape', () => {
   test.each([
     ['BC-01', { period: '2026-11' }],
     ['BC-02', { reportingYear: 2025 }],
+    ['BC-03', { reportingYear: 2025 }],
     ['BC-04', { mode: 'single' }],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }]
   ])('%s snapshot has kpis, ≤7 sheets ending with method sheet, refs on rows', (code, params) => {

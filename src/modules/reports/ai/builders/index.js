@@ -1,9 +1,10 @@
 const bc01 = require('./bc01');
 const bc02 = require('./bc02');
+const bc03 = require('./bc03');
 const bc04 = require('./bc04');
 const bc09 = require('./bc09');
 
-const BUILDERS = { 'BC-01': bc01, 'BC-02': bc02, 'BC-04': bc04, 'BC-09': bc09 };
+const BUILDERS = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-09': bc09 };
 
 function builderFor(code) {
   const builder = BUILDERS[code];

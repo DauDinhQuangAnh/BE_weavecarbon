@@ -230,6 +230,39 @@ async function loadBc02(db, companyId, params) {
   };
 }
 
+const GHG_GAP_PATTERN = /ghg|14064|scope|kiểm kê|doanh nghiệp/i;
+
+async function loadBc03(db, companyId, params) {
+  const year = Number(params.reportingYear);
+  const invParams = [companyId, year];
+  let refFilter = '';
+  if (params.inventoryReference) { invParams.push(String(params.inventoryReference)); refFilter = ' AND inventory_reference = $3'; }
+  const [company, inventoryRes, previousRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT * FROM corporate_ghg_inventory_revisions
+      WHERE company_id = $1 AND EXTRACT(YEAR FROM reporting_period_end) = $2${refFilter}
+      ORDER BY created_at DESC LIMIT 1`, invParams),
+    db.query(`SELECT result_snapshot FROM corporate_ghg_inventory_revisions
+      WHERE company_id = $1 AND EXTRACT(YEAR FROM reporting_period_end) = $2 ORDER BY created_at DESC LIMIT 1`, [companyId, year - 1]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const inventory = inventoryRes.rows[0] || null;
+  if (!inventory) return { company, reportingYear: year, inventory: null };
+  const reviewRes = await db.query(`SELECT decision, created_at FROM corporate_ghg_inventory_reviews
+    WHERE company_id = $1 AND inventory_id = $2 ORDER BY created_at DESC LIMIT 1`, [companyId, inventory.id]);
+  const previousTotals = previousRes.rows[0]?.result_snapshot?.totals || null;
+  return {
+    company,
+    reportingYear: year,
+    inventory,
+    review: reviewRes.rows[0] || null,
+    previousInventory: previousTotals ? { reportingYear: year - 1, totals: previousTotals } : null,
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && GHG_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
 async function loadBc04(db, companyId) {
   const [company, productsRes, previousRes, dqlRows, gaps] = await Promise.all([
     companyOf(db, companyId),
@@ -304,7 +337,7 @@ async function loadBc09(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-04': loadBc04, 'BC-09': loadBc09 };
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-09': loadBc09 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.
