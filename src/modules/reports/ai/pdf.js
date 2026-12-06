@@ -240,14 +240,14 @@ class Layout {
   }
 
   /** Cột dọc theo tháng; cột kỳ báo cáo (cuối) màu đậm kèm giá trị. */
-  vbars(items, { unit = '' } = {}) {
+  vbars(items, { unit = '', note = null } = {}) {
     const { doc } = this;
-    const list = items.map((i) => ({ ...i, v: Number(i.value) || 0 }));
+    const list = items.map((i) => ({ ...i, v: Number(i.value) || 0, m: i.mark === null || i.mark === undefined ? null : Number(i.mark) }));
     if (!list.some((i) => i.v)) return;
     const height = 120;
     this.ensure(height + 52);
     const top = doc.y + 14;
-    const max = Math.max(...list.map((i) => i.v)) || 1;
+    const max = Math.max(...list.map((i) => Math.max(i.v, i.m || 0))) || 1;
     const slot = CW / list.length;
     const barW = Math.min(24, slot * 0.62);
     doc.moveTo(M, top + height).lineTo(M + CW, top + height).lineWidth(0.75).strokeColor('#9AA5A0').stroke();
@@ -256,10 +256,15 @@ class Layout {
       const h = (item.v / max) * height;
       const x = M + i * slot + (slot - barW) / 2;
       doc.rect(x, top + height - h, barW, h).fill(last ? C.green : '#A9C7B5');
+      // Vạch mốc (vd. hạn ngạch chia đều tới tháng đó) vẽ ngang qua cột.
+      if (item.m !== null) {
+        const my = top + height - (item.m / max) * height;
+        doc.moveTo(x - 3, my).lineTo(x + barW + 3, my).lineWidth(1.5).strokeColor(C.brown).stroke();
+      }
       if (last) doc.font(FB).fontSize(9).fillColor(C.green).text(fmt(item.v), M + i * slot - 10, top + height - h - 13, { width: slot + 20, align: 'center', lineBreak: false });
       doc.font(last ? FB : F).fontSize(8).fillColor(last ? C.body : C.muted).text(item.label, M + i * slot, top + height + 5, { width: slot, align: 'center', lineBreak: false });
     });
-    doc.font(F).fontSize(9).fillColor(C.muted).text(`Cột xanh đậm là kỳ báo cáo. Đơn vị: ${unit}.`, M, top + height + 20, { width: CW });
+    doc.font(F).fontSize(9).fillColor(C.muted).text(note || `Cột xanh đậm là kỳ báo cáo. Đơn vị: ${unit}.`, M, top + height + 20, { width: CW });
     doc.y = top + height + 38;
   }
 }
@@ -569,6 +574,26 @@ function specialBlock(l, snapshot) {
       { key: 'request', label: 'Bên nhận cần', width: 3 }, { key: 'status', label: 'Trạng thái', width: 1.3, bold: true, color },
       { key: 'note', label: 'Ghi chú', width: 4.2 }
     ], sp.requests || []);
+  } else if (code === 'BC-06') {
+    l.pageTitle('Phát thải lũy kế so với hạn ngạch');
+    const months = sp.months || [];
+    if (months.length) {
+      l.vbars(months.map((m) => ({ label: m.month.slice(0, 2), value: m.cumulative, mark: m.quotaLine })),
+        { unit: 'tCO₂e', note: 'Cột: phát thải lũy kế theo tháng; vạch nâu: hạn ngạch chia đều tới tháng đó. Đơn vị: tCO₂e.' });
+    } else l.para('Chưa có dữ liệu phát thải theo tháng.', { color: C.text2 });
+    const dash = (v) => (v === null || v === undefined ? '—' : fmt(v, 1));
+    l.table([
+      { key: 'month', label: 'Tháng', width: 1.2 }, { key: 'tco2e', label: 'Phát thải', width: 1.4, align: 'right', format: dash },
+      { key: 'cumulative', label: 'Lũy kế', width: 1.4, align: 'right', format: dash }, { key: 'quotaLine', label: 'Hạn ngạch chia đều', width: 1.8, align: 'right', format: dash },
+      { key: 'overLine', label: 'So với đường hạn ngạch', width: 1.8, bold: true, color: (v) => (v ? STATUS.risk.color : C.body) }
+    ], months);
+    if ((sp.scenarios || []).length) {
+      l.h2('Sáng kiến tính vào vị thế');
+      l.table([
+        { key: 'initiative', label: 'Mã', width: 0.9 }, { key: 'title', label: 'Sáng kiến', width: 3.4 }, { key: 'status', label: 'Trạng thái', width: 1.6 },
+        { key: 'reduction', label: 'Giảm dự kiến (tCO₂e)', width: 1.7, align: 'right', format: dash }
+      ], sp.scenarios);
+    }
   } else if (code === 'BC-07') {
     l.pageTitle('Lộ trình giảm phát thải');
     l.hbars(sp.pathway || [], { unit: 'tCO₂e', maxItems: 3 });
@@ -576,10 +601,10 @@ function specialBlock(l, snapshot) {
     l.h2('Tiến độ sáng kiến');
     const dash = (v) => (v === null || v === undefined ? '—' : fmt(v, 1));
     l.table([
-      { key: 'reference', label: 'Mã', width: 0.8 }, { key: 'title', label: 'Sáng kiến', width: 3 }, { key: 'status', label: 'Trạng thái', width: 1.5 },
-      { key: 'end', label: 'Kết thúc', width: 1.2 }, { key: 'target', label: 'Mục tiêu', width: 1.1, align: 'right', format: dash },
-      { key: 'planned', label: 'Dự kiến', width: 1.1, align: 'right', format: dash }, { key: 'achieved', label: 'Có bằng chứng', width: 1.3, align: 'right', format: dash },
-      { key: 'late', label: 'Tiến độ', width: 1, bold: true, color: (v) => (v ? STATUS.risk.color : C.body) }
+      { key: 'reference', label: 'Mã', width: 1.15 }, { key: 'title', label: 'Sáng kiến', width: 2.7 }, { key: 'status', label: 'Trạng thái', width: 1.45 },
+      { key: 'end', label: 'Kết thúc', width: 1.6 }, { key: 'target', label: 'Mục tiêu', width: 1.05, align: 'right', format: dash },
+      { key: 'planned', label: 'Dự kiến', width: 1.0, align: 'right', format: dash }, { key: 'achieved', label: 'Có bằng chứng', width: 1.15, align: 'right', format: dash },
+      { key: 'late', label: 'Tiến độ', width: 1.1, bold: true, color: (v) => (v ? STATUS.risk.color : C.body) }
     ], sp.initiatives || []);
     l.para('Đơn vị: tCO₂e.', { color: C.muted, size: 9 });
   } else if (code === 'BC-09') {

@@ -312,3 +312,44 @@ describe('BC-07 mitigation loader', () => {
     expect(await loadSource(db, 'BC-07', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_INITIATIVE' });
   });
 });
+
+describe('BC-06 allowance loader', () => {
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    allowance_allocation_revisions: [{ allocation_reference: 'HN-1', instrument_type: 'authority_quota', record_status: 'evidence_confirmed', quantity_tco2e: '100', has_evidence: true }],
+    mitigation_scenario_revisions: [{ scenario_reference: 'KB-1', scenario_type: 'planned', expected_reduction_tco2e: '5', evidence_count: '1' }],
+    allowance_position_snapshots: [{ facility_revision_id: 'f-1', facility_reference: 'FAC-1', name: 'Nhà máy', corporate_inventory_id: 'inv-1', allocation_ids: ['a-1'], scenario_ids: ['s-1'], gross_emissions_tco2e: '30', projected_position_tco2e: '-75', blockers: [] }],
+    corporate_ghg_inventory_revisions: [{ inventory_reference: 'GHG-1', activity_snapshot: [
+      { facilityReference: 'FAC-1', scope: 'scope1', calculatedCo2eKg: 10000, billingPeriod: '2026-01' },
+      { facilityReference: 'FAC-1', scope: 'scope2', accountingMethod: 'location_based', calculatedCo2eKg: 15000, billingPeriod: '2026-01' },
+      { facilityReference: 'FAC-1', scope: 'scope2', accountingMethod: 'market_based', calculatedCo2eKg: 9000, billingPeriod: '2026-01' },
+      { facilityReference: 'FAC-2', scope: 'scope1', calculatedCo2eKg: 99000, billingPeriod: '2026-01' },
+      { facilityReference: 'FAC-1', scope: 'scope1', calculatedCo2eKg: 5000 }
+    ] }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('latest position of the year; allocations and scenarios used by it; monthly Scope 1 + Scope 2 location of the facility', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-06', COMPANY_ID, { reportingYear: 2026 });
+    expect(result.ok).toBe(true);
+    expect(result.source.position).toMatchObject({ gross_emissions_tco2e: 30, projected_position_tco2e: -75 });
+    expect(result.source.facility).toEqual({ facility_reference: 'FAC-1', name: 'Nhà máy' });
+    expect(result.source.allocations[0]).toMatchObject({ quantity_tco2e: 100, has_evidence: true });
+    expect(result.source.scenarios[0]).toMatchObject({ expected_reduction_tco2e: 5, evidence_count: 1 });
+    expect(result.source.monthly).toEqual([{ month: '2026-01', tco2e: 25 }]);
+    expect(result.source.unknownMonthTco2e).toBe(5);
+    const allocationCall = db.calls.find((c) => /allowance_allocation_revisions/.test(c.sql));
+    expect(allocationCall.params[1]).toEqual(['a-1']);
+    for (const call of db.calls) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+  });
+
+  test('blocked without a position for the year', async () => {
+    const db = fakeDb({ companies: [{ name: 'ACME' }], allowance_position_snapshots: [] });
+    expect(await loadSource(db, 'BC-06', COMPANY_ID, { reportingYear: 2026 })).toMatchObject({ ok: false, code: 'AI_REPORT_NO_ALLOWANCE' });
+  });
+});

@@ -55,6 +55,11 @@ function normalizeParams(code, raw = {}) {
       const includeTransport = p.includeTransport === 'no' ? 'no' : 'yes';
       return { value: { ...(shipmentReference ? { shipmentReference } : {}), includeTransport } };
     }
+    case 'BC-06': {
+      const year = Number(p.reportingYear);
+      if (!Number.isInteger(year) || year < 2020 || year > 2100) return { error: 'Năm là bắt buộc (2020–2100).' };
+      return { value: { reportingYear: year } };
+    }
     case 'BC-07':
       return { value: {} };
     case 'BC-09': {

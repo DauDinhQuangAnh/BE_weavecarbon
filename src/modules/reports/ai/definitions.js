@@ -163,6 +163,31 @@ const DEFINITIONS = [
     references: ['GHG Protocol Product Standard', 'ISO 14083:2023 (phát thải vận tải)', 'GLEC Framework v3']
   },
   {
+    code: 'BC-06',
+    wave: 3,
+    title: 'Hạn ngạch & MRV',
+    shortTitle: 'Hạn ngạch',
+    purpose: 'Theo dõi phát thải đã kiểm kê so với hạn ngạch được cơ quan có thẩm quyền phân bổ, và dự phóng thừa / thiếu cuối năm.',
+    audience: 'Phụ trách môi trường của cơ sở được phân bổ hạn ngạch — theo quý và cuối năm.',
+    subject: 'facility',
+    params: [{ key: 'reportingYear', label: 'Năm', type: 'year', required: true }],
+    questions: questions('BC06', [
+      { text: 'Tóm lại, đến nay cơ sở đã dùng bao nhiêu phần trăm hạn ngạch?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Nếu giữ tốc độ hiện tại, cuối kỳ sẽ thừa hay thiếu khoảng bao nhiêu?', basis: 'Sheet Dự phóng cuối kỳ (tính sẵn)' },
+      { text: 'Những sáng kiến giảm phát thải nào đang ảnh hưởng đến kết quả này?', basis: 'Sheet Sáng kiến ảnh hưởng' },
+      Q_DL,
+      Q_HD
+    ]),
+    never: [...COMMON_NEVER, 'Khuyên mua/bán hạn ngạch hay tín chỉ', 'Nói về sở hữu, chuyển nhượng hay nộp trả hạn ngạch',
+      'Trừ hạn ngạch hay tín chỉ vào tổng phát thải đã kiểm kê'],
+    scopeNotes: [
+      'Phát thải = Scope 1 + Scope 2 theo lưới điện của cơ sở, lấy từ bản kiểm kê gắn với vị thế hạn ngạch.',
+      'Dự phóng "giữ tốc độ" = lũy kế ÷ số tháng đã có dữ liệu × 12. Dương = thiếu hạn ngạch, âm = thừa.',
+      'Bản ghi phân bổ và tín chỉ chỉ để tham chiếu nội bộ; không chứng minh quyền sở hữu, chuyển nhượng hay nộp trả trên hệ thống đăng ký.'
+    ],
+    references: ['Nghị định 06/2022/NĐ-CP', 'Nghị định 119/2025/NĐ-CP', 'Quyết định 699/QĐ-BNNMT (thí điểm phân bổ)', 'Nghị định 29/2026/NĐ-CP (sàn giao dịch)']
+  },
+  {
     code: 'BC-07',
     wave: 3,
     title: 'Lộ trình giảm phát thải',

@@ -138,6 +138,7 @@ describe('PDF layout with long labels', () => {
     ['BC-03', { reportingYear: 2025 }],
     ['BC-04', { mode: 'single' }],
     ['BC-05', { includeTransport: 'yes' }],
+    ['BC-06', { reportingYear: 2026 }],
     ['BC-07', {}],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }]
@@ -161,6 +162,7 @@ describe('PDF layout with long labels', () => {
     ['BC-02', { reportingYear: 2025 }],
     ['BC-03', { reportingYear: 2025 }],
     ['BC-05', { includeTransport: 'yes' }],
+    ['BC-06', { reportingYear: 2026 }],
     ['BC-07', {}],
     ['BC-09', { purpose: 'general', asOf: '2026-12-04' }],
     ['BC-10', { recipient: 'buyer' }]
@@ -172,7 +174,7 @@ describe('PDF layout with long labels', () => {
     expect(version.y).toBeLessThan(scope.y);
   });
 
-  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-05': { includeTransport: 'yes' }, 'BC-07': {}, 'BC-09': {}, 'BC-10': { recipient: 'verifier' } };
+  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-05': { includeTransport: 'yes' }, 'BC-06': { reportingYear: 2026 }, 'BC-07': {}, 'BC-09': {}, 'BC-10': { recipient: 'verifier' } };
 
   test.each(Object.keys(SAMPLE_PARAMS))('%s: cover "File đi kèm" file name stays on one line', async (code) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
@@ -213,7 +215,11 @@ describe('PDF layout with long labels', () => {
 
   test.each(Object.keys(SAMPLE_PARAMS))('%s: a date (dd/mm/yyyy) is never split across two lines', async (code) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
-    const split = items.filter((i) => /^\/\d{2}\/\d{4}/.test(i.str.trim()) || /\(\d{1,2}$/.test(i.str.trim())).map((i) => `trang ${i.page}: ${i.str}`);
+    const split = items.filter((i) => {
+      const t = i.str.trim();
+      // Ngày bị cắt: dòng sau bắt đầu bằng "/mm/yyyy", hoặc dòng trước kết thúc bằng "(dd" hay "dd/mm/yy…" chưa đủ năm.
+      return /^\/\d{2}\/\d{4}/.test(t) || /\(\d{1,2}$/.test(t) || /\b\d{1,2}\/\d{2}\/(\d{0,3})$/.test(t);
+    }).map((i) => `trang ${i.page}: ${i.str}`);
     expect(split).toEqual([]);
   });
 });

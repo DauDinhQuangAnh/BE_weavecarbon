@@ -343,6 +343,36 @@ function bc10(pack) {
   return [q1, q2, q3, q4, q5];
 }
 
+function bc06(pack) {
+  const used = kpi(pack, 'KPI-01');
+  const gross = kpi(pack, 'KPI-02');
+  const quota = kpi(pack, 'KPI-03');
+  const runRate = kpi(pack, 'KPI-04');
+  const gapRun = kpi(pack, 'KPI-05');
+  const gapPlan = kpi(pack, 'KPI-06');
+  const has = (k) => k && k.value !== null && k.value !== undefined;
+  const side = (v) => (v > 0 ? 'thiếu' : 'thừa');
+  const q1 = !has(used)
+    ? answer('BC06-Q1', 'Chưa tính được tỷ lệ vì chưa có hạn ngạch do cơ quan phân bổ.', [{ text: 'Thiếu hạn ngạch', ref: 'KPI-03' }], ['Nhập hạn ngạch theo quyết định phân bổ'], 'missing', 'low')
+    : answer('BC06-Q1', `Đến nay cơ sở đã dùng ${fmt(used.value)}% hạn ngạch: ${fmt(gross.value)} trên ${fmt(quota.value)} tCO₂e.`,
+      [{ text: `Đã dùng ${fmt(used.value)}%`, ref: 'KPI-01' }, { text: `Phát thải ${fmt(gross.value)} tCO₂e`, ref: 'KPI-02' }, { text: `Hạn ngạch ${fmt(quota.value)} tCO₂e`, ref: 'KPI-03' }],
+      [], used.status, 'medium');
+  const q2 = !has(gapRun)
+    ? answer('BC06-Q2', 'Chưa dự phóng được vì thiếu hạn ngạch hoặc dữ liệu theo tháng.', [{ text: 'Thiếu dữ liệu dự phóng', ref: 'KPI-04' }], [], 'missing', 'low')
+    : answer('BC06-Q2', `Nếu giữ tốc độ, cả năm khoảng ${fmt(runRate.value)} tCO₂e, ${side(gapRun.value)} khoảng ${fmt(Math.abs(gapRun.value))} tCO₂e so với hạn ngạch và tín chỉ.`,
+      [{ text: `Dự phóng ${fmt(runRate.value)} tCO₂e`, ref: 'KPI-04' }, { text: `${gapRun.value > 0 ? 'Thiếu' : 'Thừa'} ${fmt(Math.abs(gapRun.value))} tCO₂e`, ref: 'KPI-05' }],
+      gapRun.value > 0 ? ['Rà soát các nguồn phát thải lớn nhất của cơ sở trong các tháng còn lại'] : [], gapRun.status, 'medium');
+  const scenarios = table(pack, 'SANGKIEN');
+  const planned = table(pack, 'DUPHONG').find((r) => r.item === 'Giảm dự kiến theo kịch bản');
+  const q3 = !scenarios.length
+    ? answer('BC06-Q3', 'Chưa có sáng kiến giảm phát thải nào được tính vào vị thế hạn ngạch.', [{ text: 'Không có kịch bản gắn với vị thế', ref: 'KPI-06' }], [], 'watch', 'medium')
+    : answer('BC06-Q3', `${scenarios.map((r) => r.initiative).join(', ')} được tính giảm ${fmt(planned?.value)} tCO₂e; nếu đạt, cuối năm ${side(gapPlan.value)} khoảng ${fmt(Math.abs(gapPlan.value))} tCO₂e.`,
+      [...scenarios.slice(0, 2).map((r) => ({ text: `${r.initiative} — ${r.title}: ${fmt(r.reduction)} tCO₂e`, ref: r.ref })),
+        { text: `Sau giảm dự kiến: ${gapPlan.value > 0 ? 'thiếu' : 'thừa'} ${fmt(Math.abs(gapPlan.value))} tCO₂e`, ref: 'KPI-06' }],
+      [], gapPlan.status, 'medium');
+  return [q1, q2, q3, qualityAnswer('BC06-Q4', pack), actionAnswer('BC06-Q5', pack)];
+}
+
 function bc07(pack) {
   const target = kpi(pack, 'KPI-01');
   const plannedK = kpi(pack, 'KPI-02');
@@ -383,7 +413,7 @@ function bc07(pack) {
   return [q1, q2, q3, q4, actionAnswer('BC07-Q5', pack)];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10 };
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-06': bc06, 'BC-07': bc07, 'BC-09': bc09, 'BC-10': bc10 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

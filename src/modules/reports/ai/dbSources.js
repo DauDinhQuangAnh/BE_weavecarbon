@@ -487,7 +487,73 @@ async function loadBc07(db, companyId) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10 };
+/** Scope 1 + Scope 2 theo lưới điện của một cơ sở, gom theo tháng (YYYY-MM) từ dòng hoạt động của bản kiểm kê. */
+function monthlyFromActivity(activity, facilityReference) {
+  const byMonth = new Map();
+  let unknown = 0;
+  for (const row of Array.isArray(activity) ? activity : []) {
+    if ((row.facilityReference || row.facility_reference) !== facilityReference) continue;
+    const method = row.accountingMethod || row.accounting_method;
+    if (!(row.scope === 'scope1' || (row.scope === 'scope2' && method !== 'market_based'))) continue;
+    const t = (toNumber(row.calculatedCo2eKg ?? row.calculated_co2e_kg) || 0) / 1000;
+    const month = String(row.billingPeriod || row.billing_period || row.periodMonth || row.period_month || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(month)) byMonth.set(month, (byMonth.get(month) || 0) + t);
+    else unknown += t;
+  }
+  return {
+    monthly: [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, tco2e]) => ({ month, tco2e: Number(tco2e.toFixed(4)) })),
+    unknownMonthTco2e: Number(unknown.toFixed(4))
+  };
+}
+
+async function loadBc06(db, companyId, params) {
+  const year = Number(params.reportingYear);
+  const [company, positionRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT p.*, f.facility_reference, f.name FROM allowance_position_snapshots p
+      LEFT JOIN industrial_facility_revisions f ON f.id = p.facility_revision_id AND f.company_id = p.company_id
+      WHERE p.company_id = $1 AND p.reporting_year = $2 ORDER BY p.created_at DESC LIMIT 1`, [companyId, year]),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const position = positionRes.rows[0] || null;
+  if (!position) return { company, reportingYear: year, position: null };
+  const allocationIds = Array.isArray(position.allocation_ids) ? position.allocation_ids : [];
+  const scenarioIds = Array.isArray(position.scenario_ids) ? position.scenario_ids : [];
+  const [allocationRes, scenarioRes, inventoryRes] = await Promise.all([
+    allocationIds.length ? db.query(`SELECT allocation_reference, revision, instrument_type, record_status, quantity_tco2e, vintage_year, external_reference,
+        (evidence_document_id IS NOT NULL) AS has_evidence
+      FROM allowance_allocation_revisions WHERE company_id = $1 AND id = ANY($2::uuid[]) ORDER BY instrument_type, allocation_reference`, [companyId, allocationIds]) : { rows: [] },
+    scenarioIds.length ? db.query(`SELECT s.scenario_reference, s.scenario_type, s.expected_reduction_tco2e, jsonb_array_length(s.evidence_snapshot) AS evidence_count,
+        i.initiative_reference, i.title AS initiative_title, i.lifecycle_status
+      FROM mitigation_scenario_revisions s JOIN mitigation_initiative_revisions i ON i.id = s.initiative_id AND i.company_id = s.company_id
+      WHERE s.company_id = $1 AND s.id = ANY($2::uuid[]) ORDER BY s.scenario_reference`, [companyId, scenarioIds]) : { rows: [] },
+    db.query(`SELECT i.inventory_reference, i.reporting_period_start, i.reporting_period_end, i.activity_snapshot,
+        (SELECT r.decision FROM corporate_ghg_inventory_reviews r WHERE r.inventory_id = i.id AND r.company_id = i.company_id ORDER BY r.created_at DESC LIMIT 1) AS review_decision
+      FROM corporate_ghg_inventory_revisions i WHERE i.company_id = $1 AND i.id = $2`, [companyId, position.corporate_inventory_id])
+  ]);
+  const inventory = inventoryRes.rows[0] || null;
+  const { monthly, unknownMonthTco2e } = monthlyFromActivity(inventory?.activity_snapshot, position.facility_reference);
+  const n = (v) => toNumber(v);
+  return {
+    company,
+    reportingYear: year,
+    facility: { facility_reference: position.facility_reference, name: position.name },
+    position: { ...position, gross_emissions_tco2e: n(position.gross_emissions_tco2e), authority_quota_tco2e: n(position.authority_quota_tco2e),
+      internal_budget_tco2e: n(position.internal_budget_tco2e), credit_reference_tco2e: n(position.credit_reference_tco2e),
+      planned_reduction_tco2e: n(position.planned_reduction_tco2e), projected_position_tco2e: n(position.projected_position_tco2e) },
+    inventory: inventory ? { inventory_reference: inventory.inventory_reference, reporting_period_start: inventory.reporting_period_start,
+      reporting_period_end: inventory.reporting_period_end, review_decision: inventory.review_decision } : null,
+    allocations: allocationRes.rows.map((a) => ({ ...a, quantity_tco2e: n(a.quantity_tco2e) })),
+    scenarios: scenarioRes.rows.map((s) => ({ ...s, expected_reduction_tco2e: n(s.expected_reduction_tco2e), evidence_count: n(s.evidence_count) })),
+    monthly,
+    unknownMonthTco2e,
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && MITIGATION_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-06': loadBc06, 'BC-07': loadBc07, 'BC-09': loadBc09, 'BC-10': loadBc10 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

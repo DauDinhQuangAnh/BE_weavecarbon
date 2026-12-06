@@ -29,3 +29,10 @@ describe('normalizeParams — wave 3', () => {
     expect(normalizeParams('BC-07', { anything: 1 })).toEqual({ value: {} });
   });
 });
+
+describe('normalizeParams — BC-06', () => {
+  test('requires a year', () => {
+    expect(normalizeParams('BC-06', {})).toEqual({ error: 'Năm là bắt buộc (2020–2100).' });
+    expect(normalizeParams('BC-06', { reportingYear: '2026' })).toEqual({ value: { reportingYear: 2026 } });
+  });
+});

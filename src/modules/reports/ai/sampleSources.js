@@ -413,6 +413,35 @@ function bc10Sample(params = {}) {
   };
 }
 
+function bc06Sample() {
+  const months = [98, 92, 101, 99, 104, 97, 103, 106, 100, 102];
+  return {
+    reportingYear: 2026,
+    facility: { facility_reference: 'FAC-LA', name: 'Xưởng nhuộm Long An' },
+    position: {
+      reporting_year: 2026, gross_emissions_tco2e: 1002, authority_quota_tco2e: 1150, internal_budget_tco2e: 1050, credit_reference_tco2e: 40,
+      planned_reduction_tco2e: 52, projected_position_tco2e: -240, readiness_status: 'needs_information',
+      blockers: ['POSITION_ALLOCATION_EVIDENCE_REQUIRED'], created_at: '2026-11-20T03:00:00.000Z'
+    },
+    inventory: { inventory_reference: 'GHG-LA-2026-T10', reporting_period_start: '2026-01-01', reporting_period_end: '2026-10-31', review_decision: 'approved_for_internal_report' },
+    allocations: [
+      { allocation_reference: 'HN-2026-01', revision: 1, instrument_type: 'authority_quota', record_status: 'evidence_confirmed', quantity_tco2e: 1150, vintage_year: 2026, external_reference: 'Quyết định phân bổ hạn ngạch (mẫu)', has_evidence: true },
+      { allocation_reference: 'NS-2026-01', revision: 2, instrument_type: 'internal_budget', record_status: 'draft_reference', quantity_tco2e: 1050, vintage_year: 2026, external_reference: '', has_evidence: false },
+      { allocation_reference: 'TC-2026-01', revision: 1, instrument_type: 'credit_reference', record_status: 'draft_reference', quantity_tco2e: 40, vintage_year: 2025, external_reference: 'Tín chỉ tham chiếu (mẫu)', has_evidence: false }
+    ],
+    monthly: months.map((tco2e, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, tco2e })),
+    unknownMonthTco2e: 0,
+    scenarios: [
+      { initiative_reference: 'SK-01', initiative_title: 'Thay lò hơi dầu bằng lò hơi sinh khối', lifecycle_status: 'in_progress', scenario_reference: 'KB-01', scenario_type: 'planned', expected_reduction_tco2e: 52, evidence_count: 1 }
+    ],
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'Hóa đơn điện Long An 2026', data_quality_level: 'L4', overall_score: 4.1 },
+      { subject_type: 'activity', subject_reference: 'Sổ nhiên liệu lò hơi', data_quality_level: 'L3', overall_score: 3.2 }
+    ],
+    dataGaps: []
+  };
+}
+
 function bc07Sample() {
   const ini = (initiative_reference, title, facility_name, lifecycle_status, owner_name, target_reduction_tco2e, planned_start, planned_end, evidence_roles) => ({
     id: `sample-ini-${initiative_reference}`, initiative_reference, revision: 1, title, facility_name, lifecycle_status, owner_name, baseline_year: 2025,
@@ -445,7 +474,7 @@ function bc07Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample };
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-06': bc06Sample, 'BC-07': bc07Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];
