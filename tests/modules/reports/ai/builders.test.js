@@ -128,6 +128,12 @@ describe('BC-02 Mẫu 06', () => {
     expect(snapshot.quality.gaps.some((g) => /chất lượng dữ liệu/i.test(g.group))).toBe(true);
   });
 
+  test('each gap has its own action, so recommendations never repeat the same title', () => {
+    const actions = snapshot.quality.gaps.map((g) => g.action);
+    expect(actions.length).toBeGreaterThan(2);
+    expect(new Set(actions).size).toBe(actions.length);
+  });
+
   test('gate blocks when no MRV case exists', () => {
     expect(checkGate('BC-02', { case: null }, { reportingYear: 2025 }).code).toBe('AI_REPORT_NO_CASE');
   });

@@ -26,16 +26,32 @@ async function renderWithPositions(code, source, params) {
   const pack = buildDataPack(definition, snapshot);
   const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample' });
   const rects = [];
+  const rules = [];
   const original = PDFDocument.prototype.roundedRect;
+  const originalMoveTo = PDFDocument.prototype.moveTo;
+  const originalLineTo = PDFDocument.prototype.lineTo;
+  let start = null;
   PDFDocument.prototype.roundedRect = function patched(x, y, w, h, r) {
     rects.push({ pageNo: this._root.data.Pages.data.Kids.length, x, y, w, h });
     return original.call(this, x, y, w, h, r);
+  };
+  PDFDocument.prototype.moveTo = function patchedMoveTo(x, y) {
+    start = { x, y };
+    return originalMoveTo.call(this, x, y);
+  };
+  // Đường kẻ ngang (cùng y) — dùng để kiểm tra chữ không bị đường kẻ cắt ngang.
+  PDFDocument.prototype.lineTo = function patchedLineTo(x, y) {
+    if (start && Math.abs(start.y - y) < 0.01) rules.push({ pageNo: this._root.data.Pages.data.Kids.length, x1: Math.min(start.x, x), x2: Math.max(start.x, x), y });
+    start = { x, y };
+    return originalLineTo.call(this, x, y);
   };
   let buffer;
   try {
     buffer = await renderPdf(definition, snapshot, guardAssessment(definition, pack, assessment).assessment, META);
   } finally {
     PDFDocument.prototype.roundedRect = original;
+    PDFDocument.prototype.moveTo = originalMoveTo;
+    PDFDocument.prototype.lineTo = originalLineTo;
   }
   const items = [];
   await pdfParse(buffer, {
@@ -47,7 +63,7 @@ async function renderWithPositions(code, source, params) {
       return '';
     }
   });
-  return { snapshot, items, rects };
+  return { snapshot, items, rects, rules };
 }
 
 /** Các dòng chữ 9pt ở cột trái (nhãn hbars) trên mỗi trang, theo thứ tự từ trên xuống. */
@@ -146,5 +162,33 @@ describe('PDF layout with long labels', () => {
     const scope = items.find((i) => i.str.startsWith('Phạm vi & phương pháp'));
     expect(version.page).toBe(scope.page);
     expect(version.y).toBeLessThan(scope.y);
+  });
+
+  const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-04': {}, 'BC-09': {} };
+
+  test.each(Object.keys(SAMPLE_PARAMS))('%s: cover "File đi kèm" file name stays on one line', async (code) => {
+    const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
+    const names = items.filter((i) => i.page === 1 && i.str.startsWith(`${code}_`));
+    expect(names.map((i) => i.str)).toEqual([expect.stringMatching(new RegExp(`^${code}_.*_DEMO\\.xlsx$`))]);
+  });
+
+  test.each(Object.keys(SAMPLE_PARAMS))('%s: no full-width rule crosses a line of text', async (code) => {
+    const { items, rules } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
+    const wide = rules.filter((r) => r.x2 - r.x1 > 400);
+    const crossings = [];
+    for (const r of wide) {
+      const ruleY = PAGE_H - r.y;
+      for (const it of items.filter((i) => i.page === r.pageNo)) {
+        // Thân chữ: từ chân chữ (≈0,25 cỡ chữ dưới đường chân) tới đỉnh (≈0,8 cỡ chữ), cộng 1,5pt đệm.
+        if (ruleY > it.y - it.size * 0.25 - 1.5 && ruleY < it.y + it.size * 0.8 + 1.5) crossings.push(`trang ${r.pageNo}: "${it.str}"`);
+      }
+    }
+    expect(crossings).toEqual([]);
+  });
+
+  test('BC-02: KPI label "(Scope 1 + 2)" is not split across lines', async () => {
+    const { items } = await renderWithPositions('BC-02', getSampleSource('BC-02', {}), { reportingYear: 2025 });
+    const lines = items.filter((i) => i.page === 2 && Math.abs(i.size - 9) < 0.05).map((i) => i.str.replace(/\u00a0/g, ' ').trim());
+    expect(lines).toContain('(Scope 1 + 2)');
   });
 });

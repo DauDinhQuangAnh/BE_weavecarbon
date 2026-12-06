@@ -181,3 +181,17 @@ describe('sample assessment for a BC-02 case without inventory or plan', () => {
     expect(assessment.summary.every((s) => !/đã bao phủ|chính thức\.$/.test(s.statement))).toBe(true);
   });
 });
+
+describe('sample assessment recommendation titles', () => {
+  test('two gaps with the same required action get distinct titles (gap name added)', async () => {
+    const definition = getDefinition('BC-09');
+    const base = getSampleSource('BC-09', PARAMS['BC-09']);
+    const dataGaps = base.dataGaps.map((g) => ({ ...g, required_action: 'Tải chứng từ gốc' }));
+    const pack = buildDataPack(definition, buildSnapshot('BC-09', { ...base, dataGaps }, PARAMS['BC-09']));
+    const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample' });
+    const titles = assessment.recommendations.map((r) => r.title);
+    expect(titles.length).toBeGreaterThan(1);
+    expect(new Set(titles).size).toBe(titles.length);
+    expect(titles.every((t) => t.startsWith('Tải chứng từ gốc'))).toBe(true);
+  });
+});

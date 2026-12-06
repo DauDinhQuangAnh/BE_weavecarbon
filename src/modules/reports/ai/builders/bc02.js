@@ -13,6 +13,15 @@ const BLOCKER_LABELS = {
   MRV_DQL_GATE_FAILED: 'Chất lượng dữ liệu chưa đạt (có nguồn ở mức L1/L2)'
 };
 
+// Việc cần làm riêng cho từng điểm chặn — tránh nhiều khoảng trống cùng một câu chung chung.
+const BLOCKER_ACTIONS = {
+  MRV_APPLICABILITY_UNRESOLVED: 'Xác định cơ sở có thuộc danh mục phải kiểm kê',
+  MRV_MEASUREMENT_PLAN_REQUIRED: 'Lập kế hoạch đo lường (giám sát) cho cơ sở',
+  MRV_INVENTORY_NOT_READY: 'Hoàn tất bản kiểm kê để chuyển sang rà soát',
+  MRV_INVENTORY_BLOCKERS: 'Bổ sung dữ liệu và chứng từ còn thiếu trong bản kiểm kê',
+  MRV_DQL_GATE_FAILED: 'Nâng chất lượng dữ liệu các nguồn đang ở mức L1/L2'
+};
+
 const SCOPE_LABELS = { scope1: 'Scope 1', scope2: 'Scope 2', scope3: 'Scope 3' };
 const FACTOR_TYPE_LABELS = { published: 'Công bố chính thức', self_declared: 'Tự khai', estimated: 'Ước tính', supplier: 'Nhà cung cấp' };
 
@@ -78,9 +87,9 @@ function build(source, params) {
   });
 
   const gaps = [
-    ...blockers.map((code) => ({ group: BLOCKER_LABELS[code] || code, status: MISSING, risk: 'Cao', action: 'Xử lý trước khi chuyển chuyên gia rà soát', deadline: null })),
-    ...noEvidence.map((s) => ({ group: `Chứng từ nguồn ${s.sourceReference}`, status: MISSING, risk: 'Cao', action: 'Tải chứng từ gốc', deadline: null })),
-    ...weakFactors.map((s) => ({ group: `Hệ số của nguồn ${s.sourceReference}`, status: FACTOR_TYPE_LABELS[s.factorType] || s.factorType, risk: 'Trung bình', action: 'Thay bằng hệ số công bố chính thức', deadline: null }))
+    ...blockers.map((code) => ({ group: BLOCKER_LABELS[code] || code, status: MISSING, risk: 'Cao', action: BLOCKER_ACTIONS[code] || `Xử lý điểm chặn: ${BLOCKER_LABELS[code] || code}`, deadline: null })),
+    ...noEvidence.map((s) => ({ group: `Chứng từ nguồn ${s.sourceReference}`, status: MISSING, risk: 'Cao', action: `Tải chứng từ gốc cho nguồn ${s.sourceReference}`, deadline: null })),
+    ...weakFactors.map((s) => ({ group: `Hệ số của nguồn ${s.sourceReference}`, status: FACTOR_TYPE_LABELS[s.factorType] || s.factorType, risk: 'Trung bình', action: `Thay hệ số của nguồn ${s.sourceReference} bằng hệ số công bố chính thức`, deadline: null }))
   ];
   const evidence = source.evidence || [];
   const quality = qualityFrom({
@@ -142,4 +151,4 @@ function build(source, params) {
   };
 }
 
-module.exports = { build, gate, BLOCKER_LABELS };
+module.exports = { build, gate, BLOCKER_LABELS, BLOCKER_ACTIONS };

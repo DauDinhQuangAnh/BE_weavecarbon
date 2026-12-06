@@ -327,11 +327,14 @@ function cover(l, definition, snapshot, meta) {
 
   // Hai cột: mục lục (điền số trang sau khi dựng xong) và thông tin báo cáo.
   y = bandBottom + 32;
-  const colW = (CW - 36) / 2;
+  // Cột mục lục vừa đủ cho tiêu đề dài nhất (~160pt) + số trang; cột thông tin rộng hơn để tên file nằm 1 dòng.
+  const colW = 205;
+  const colGap = 28;
+  const ix = M + colW + colGap;
+  const infoW = CW - colW - colGap;
   doc.font(FB).fontSize(12).fillColor(C.green).text('Báo cáo này gồm', M, y, { width: colW });
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Thông tin báo cáo', M + colW + 36, y, { width: colW });
+  doc.font(FB).fontSize(12).fillColor(C.green).text('Thông tin báo cáo', ix, y, { width: infoW });
   const tocTop = y + 24;
-  const ix = M + colW + 36;
   const info = [
     ['Doanh nghiệp', sm.companyName || '—'],
     ['Phạm vi', sm.subjectLabel || '—'],
@@ -340,11 +343,27 @@ function cover(l, definition, snapshot, meta) {
     ['File đi kèm', `${[definition.code, asciiSlug(sm.periodLabel), sm.isSample ? 'DEMO' : null].filter(Boolean).join('_')}.xlsx`]
   ];
   let iy = tocTop;
+  const valueX = ix + 72;
+  const valueW = infoW - 72;
   for (const [k, v] of info) {
+    doc.font(F).fontSize(9.75).fillColor(C.muted).text(k, ix, iy, { width: 70, lineBreak: false });
+    if (k === 'File đi kèm') {
+      // Tên file giữ trên 1 dòng: thu nhỏ chữ tới 8pt; vẫn dài thì ngắt ở dấu "_" chứ không ở "-" hay ".".
+      let size = 9.75;
+      while (size > 8 && doc.fontSize(size).widthOfString(v) > valueW) size -= 0.25;
+      const lines = doc.fontSize(size).widthOfString(v) <= valueW ? [v] : v.split(/(?<=_)/).reduce((acc, part) => {
+        const last = acc.length - 1;
+        if (last >= 0 && doc.widthOfString(acc[last] + part) <= valueW) acc[last] += part;
+        else acc.push(part);
+        return acc;
+      }, []);
+      lines.forEach((line, n) => doc.fillColor(C.body).text(line, valueX, iy + n * (size + 3), { lineBreak: false }));
+      iy += lines.length * (size + 3) + 4.5;
+      continue;
+    }
     doc.font(F).fontSize(9.75);
-    const h = doc.heightOfString(v, { width: colW - 84 });
-    doc.fillColor(C.muted).text(k, ix, iy, { width: 80, lineBreak: false });
-    doc.fillColor(C.body).text(v, ix + 84, iy, { width: colW - 84 });
+    const h = doc.heightOfString(v, { width: valueW });
+    doc.fillColor(C.body).text(v, valueX, iy, { width: valueW });
     iy += h + 7;
   }
   const tocBottom = tocTop + 4 * 29;
@@ -376,6 +395,11 @@ function drawToc(doc, toc, entries) {
   });
 }
 
+/** Không ngắt dòng giữa "Scope" và số, hay quanh dấu "+" (vd. "(Scope 1 + 2)" luôn đi liền). */
+function keepTogether(label) {
+  return String(label).replace(/Scope (\d)/g, 'Scope\u00A0$1').replace(/ \+ /g, '\u00A0+\u00A0');
+}
+
 // ── Tóm tắt ──────────────────────────────────────────────────────────
 function summaryPage(l, snapshot, assessment) {
   const { doc } = l;
@@ -387,14 +411,17 @@ function summaryPage(l, snapshot, assessment) {
   const refW = 74;
   const textW = CW - 74 - refW - 8;
   items.forEach((s, i) => {
+    const refs = (s.refs || []).slice(0, 2).join(', ');
     doc.font(F).fontSize(10.5);
-    const h = Math.max(15, doc.heightOfString(s.statement, { width: textW }));
+    const textH = doc.heightOfString(s.statement, { width: textW });
+    // Cột mã dẫn chứng có thể xuống 2 dòng: chiều cao hàng lấy theo cột cao hơn để đường kẻ không cắt chữ.
+    const refH = refs ? doc.font(FB).fontSize(9).heightOfString(refs, { width: refW }) + 2 : 0;
+    const h = Math.max(15, textH, refH);
     l.ensure(h + 14);
     const y = doc.y;
     l.chip(s.status, M, y + 1);
     doc.font(F).fontSize(10.5).fillColor(C.body).text(s.statement, textX, y, { width: textW });
-    const refs = (s.refs || []).slice(0, 2).join(', ');
-    if (refs) doc.font(FB).fontSize(9).fillColor(C.green).text(refs, M + CW - refW, y + 2, { width: refW, align: 'right', height: 24, ellipsis: true });
+    if (refs) doc.font(FB).fontSize(9).fillColor(C.green).text(refs, M + CW - refW, y + 2, { width: refW, align: 'right' });
     doc.y = y + h + 6;
     if (i < items.length - 1) l.rule(doc.y);
     doc.y += 7;
@@ -414,7 +441,7 @@ function summaryPage(l, snapshot, assessment) {
     const s = STATUS[k.status] || STATUS.missing;
     const primary = i === 0;
     doc.roundedRect(x, y, cw, ch, 6).fill(primary ? C.green : C.card);
-    doc.font(F).fontSize(9).fillColor(primary ? C.onGreen : C.title).text(k.label, x + 12, y + 10, { width: cw - 24, height: 24, ellipsis: true });
+    doc.font(F).fontSize(9).fillColor(primary ? C.onGreen : C.title).text(keepTogether(k.label), x + 12, y + 10, { width: cw - 24, height: 24, ellipsis: true });
     const value = fmt(k.value);
     doc.font(FB).fontSize(21);
     const vw = doc.widthOfString(value);

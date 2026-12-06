@@ -204,8 +204,11 @@ function sampleAssessment(definition, pack) {
     .filter((a) => a.status !== 'missing')
     .slice(0, 4)
     .map((a) => ({ statement: a.conclusion, status: a.status, refs: a.evidence.map((e) => e.ref).filter(Boolean).slice(0, 2) }));
-  const recommendations = pack.quality.gaps.slice(0, 4).map((g) => ({
-    title: g.action, why: `${g.group} — trạng thái: ${String(g.status).toLowerCase()}.`,
+  const topGaps = pack.quality.gaps.slice(0, 4);
+  const repeated = (action) => topGaps.filter((g) => g.action === action).length > 1;
+  const recommendations = topGaps.map((g) => ({
+    // Hai khoảng trống cùng một việc cần làm: thêm tên khoảng trống để tiêu đề không lặp.
+    title: repeated(g.action) ? `${g.action} — ${g.group}` : g.action, why: `${g.group} — trạng thái: ${String(g.status).toLowerCase()}.`,
     impact: g.risk === 'Cao' ? 'high' : (g.risk === 'Thấp' ? 'low' : 'medium'), effort: 'low', horizon: '30d', refs: ['QUALITY']
   }));
   return {
