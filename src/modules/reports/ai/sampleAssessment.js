@@ -280,7 +280,46 @@ function bc09(pack) {
   ];
 }
 
-const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-09': bc09 };
+function bc10(pack) {
+  const coverage = kpi(pack, 'KPI-01');
+  const problems = kpi(pack, 'KPI-03');
+  const met = kpi(pack, 'KPI-04');
+  const stale = kpi(pack, 'KPI-06');
+  const requests = table(pack, 'YEUCAU');
+  const notMet = requests.filter((r) => r.status !== 'Đủ');
+  const terms = table(pack, 'DOPHU').filter((r) => r.status !== 'Đủ');
+  const evidence = table(pack, 'MUCLUC').filter((r) => r.issue);
+  const factors = table(pack, 'HESO');
+
+  const q1 = notMet.length
+    ? answer('BC10-Q1', `Chưa nên gửi ngay: mới đáp ứng ${fmt(met.value, 0)} yêu cầu của bên nhận, ${fmt(coverage.value)}% mục tính đủ chứng từ.`,
+      [{ text: `${fmt(met.value, 0)} yêu cầu đã đáp ứng`, ref: 'KPI-04' }, { text: `${fmt(coverage.value)}% mục tính đủ chứng từ`, ref: 'KPI-01' }],
+      [notMet[0].request], 'risk', 'medium')
+    : answer('BC10-Q1', 'Gói đã có câu trả lời cho các yêu cầu bên nhận thường hỏi; người phụ trách nên xem lại lần cuối trước khi gửi.',
+      [{ text: `${fmt(met.value, 0)} yêu cầu đã đáp ứng`, ref: 'KPI-04' }], [], 'ok', 'medium');
+  const q2 = terms.length
+    ? answer('BC10-Q2', `Còn ${terms.length} mục tính thiếu chứng từ, gồm ${terms[0].detail.charAt(0).toLowerCase()}${terms[0].detail.slice(1)} (${terms[0].stage.toLowerCase()}).`,
+      terms.slice(0, 3).map((t) => ({ text: `Mục ${t.term}: ${t.missing}`, ref: t.ref })),
+      [pack.quality.gaps.find((g) => g.group.startsWith(`Mục tính ${terms[0].term}:`))?.action || `Bổ sung chứng từ cho mục tính ${terms[0].term}`], 'risk', 'medium')
+    : answer('BC10-Q2', 'Mọi mục tính đều đã có chứng từ hoạt động và chứng từ hệ số.', [{ text: `${fmt(coverage.value)}% mục tính đủ chứng từ`, ref: 'KPI-01' }], [], 'ok', 'medium');
+  const q3 = notMet.length
+    ? answer('BC10-Q3', `Bên nhận nhiều khả năng sẽ hỏi: ${notMet.slice(0, 2).map((r) => r.request.charAt(0).toLowerCase() + r.request.slice(1)).join('; ')}.`,
+      notMet.slice(0, 3).map((r) => ({ text: `${r.request}: ${r.status}`, ref: r.ref })), notMet.slice(0, 2).map((r) => r.request), 'watch', 'medium')
+    : answer('BC10-Q3', 'Gói đã có câu trả lời cho các câu hỏi thường gặp của bên nhận.', [{ text: 'Mọi yêu cầu đã đáp ứng', ref: 'KPI-04' }], [], 'ok', 'medium');
+  const staleRow = factors.find((r) => /^Lần tính PCF của gói/.test(r.item));
+  const issues = [
+    ...(stale.value ? [{ text: `Gói dùng lần tính cũ: ${staleRow ? staleRow.status : ''}`.trim(), ref: staleRow?.ref || 'KPI-06' }] : []),
+    ...evidence.slice(0, 2).map((e) => ({ text: `${e.name}: ${e.issue}`, ref: e.ref }))
+  ];
+  const q4 = issues.length
+    ? answer('BC10-Q4', `Có ${fmt(problems.value, 0)} chứng từ có vấn đề${stale.value ? ' và gói chưa khớp lần tính PCF mới nhất' : ''}.`, issues,
+      stale.value ? ['Tạo lại gói từ lần tính PCF mới nhất'] : [`Thay hoặc khóa chứng từ ${evidence[0].name}`], 'risk', 'medium')
+    : answer('BC10-Q4', 'Không có chứng từ hết hạn, bị từ chối hay chưa khóa; gói khớp lần tính hiện tại.', [{ text: 'Không có chứng từ có vấn đề', ref: 'KPI-03' }], [], 'ok', 'medium');
+  const q5 = actionAnswer('BC10-Q5', pack);
+  return [q1, q2, q3, q4, q5];
+}
+
+const BY_CODE = { 'BC-01': bc01, 'BC-02': bc02, 'BC-03': bc03, 'BC-04': bc04, 'BC-05': bc05, 'BC-09': bc09, 'BC-10': bc10 };
 
 function sampleAssessment(definition, pack) {
   const answers = BY_CODE[definition.code](pack);

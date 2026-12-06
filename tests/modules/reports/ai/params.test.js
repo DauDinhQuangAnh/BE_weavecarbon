@@ -15,3 +15,11 @@ describe('normalizeParams — BC-05', () => {
     expect(normalizeParams('BC-05', { includeTransport: 'maybe' })).toEqual({ value: { includeTransport: 'yes' } });
   });
 });
+
+describe('normalizeParams — BC-10', () => {
+  test('product optional, recipient buyer by default', () => {
+    expect(normalizeParams('BC-10', {})).toEqual({ value: { recipient: 'buyer' } });
+    expect(normalizeParams('BC-10', { productId: ' p1 ', recipient: 'verifier' })).toEqual({ value: { productId: 'p1', recipient: 'verifier' } });
+    expect(normalizeParams('BC-10', { recipient: 'other' })).toEqual({ value: { recipient: 'buyer' } });
+  });
+});

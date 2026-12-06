@@ -243,3 +243,44 @@ describe('BC-05 shipment loader', () => {
     expect(await loadSource(db, 'BC-05', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_SHIPMENT' });
   });
 });
+
+describe('BC-10 evidence bundle loader', () => {
+  const bundle = { id: 'b-1', version: 2, product_id: 'p-1', sku: 'A', product_name: 'Áo', manifest: { evidence: [{ evidenceDocumentId: 'e-1' }], termEvidenceCoverage: { terms: [] }, calculation: { version: 2 } } };
+  const tables = () => ({
+    companies: [{ name: 'ACME' }],
+    audit_bundle_reviews: [{ decision: 'approved', reviewed_at: '2026-11-02' }],
+    audit_bundle_issuances: [{ issued_at: '2026-11-03', criteria: 'ISO' }],
+    audit_bundle_share_links: [{ label: 'L', expires_at: '2027-01-01' }],
+    audit_bundle_assurance_records: [],
+    audit_bundles: [bundle],
+    latest_product_assessment_snapshots: [{ version: 3, calculated_at: '2026-11-18' }],
+    evidence_documents: [{ id: 'e-1', document_name: 'BOM', status: 'locked', valid_to: null }],
+    industrial_dql_assessments: [],
+    data_gaps: []
+  });
+
+  test('reads the latest completed bundle (optionally for one product) with its history, scoped to the company', async () => {
+    const db = fakeDb(tables());
+    const result = await loadSource(db, 'BC-10', COMPANY_ID, { recipient: 'buyer' });
+    expect(result.ok).toBe(true);
+    expect(result.source).toMatchObject({ recipient: 'buyer', currentSnapshot: { version: 3 }, issuance: { criteria: 'ISO' } });
+    expect(result.source.evidenceStatus[0]).toMatchObject({ id: 'e-1', status: 'locked' });
+    expect(result.source.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const bundleCall = db.calls.find((c) => /FROM audit_bundles/.test(c.sql));
+    expect(bundleCall.sql).toMatch(/status = 'completed'/);
+    for (const call of db.calls) {
+      expect(call.params[0]).toBe(COMPANY_ID);
+      expect(call.sql).toMatch(/(company_id|\bid)\s*=\s*\$1/);
+    }
+    const db2 = fakeDb(tables());
+    await loadSource(db2, 'BC-10', COMPANY_ID, { productId: 'p-1', recipient: 'verifier' });
+    const call2 = db2.calls.find((c) => /FROM audit_bundles/.test(c.sql));
+    expect(call2.sql).toMatch(/product_id = \$2/);
+    expect(call2.params[1]).toBe('p-1');
+  });
+
+  test('blocked when there is no completed bundle', async () => {
+    const db = fakeDb({ companies: [{ name: 'ACME' }], audit_bundles: [] });
+    expect(await loadSource(db, 'BC-10', COMPANY_ID, {})).toMatchObject({ ok: false, code: 'AI_REPORT_NO_BUNDLE' });
+  });
+});

@@ -559,6 +559,16 @@ function specialBlock(l, snapshot) {
       { key: 'transportKg', label: 'Vận chuyển (kg)', width: 1.4, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 1)) },
       { key: 'perUnitKg', label: 'Mỗi SP (kg)', width: 1.2, align: 'right', format: (v) => (v === null || v === undefined ? '—' : fmt(v, 2)) }
     ], sp.products || []);
+  } else if (code === 'BC-10') {
+    l.pageTitle('Độ phủ bằng chứng theo giai đoạn');
+    l.hbars((sp.stageCoverage || []).map((st) => ({ label: `${st.stage} (${st.covered}/${st.terms} mục tính)`, value: st.pct })), { unit: '%', maxItems: 6 });
+    l.para('Tỷ lệ mục tính đã có chứng từ hoạt động và chứng từ hệ số (ghi kỳ, gắn đúng mục).', { color: C.muted, size: 9, after: 8 });
+    l.h2('Bên nhận thường hỏi — gói đã có câu trả lời chưa?');
+    const color = (v) => (v === 'Đủ' ? STATUS.ok.color : (v === 'Thiếu' ? STATUS.risk.color : STATUS.watch.color));
+    l.table([
+      { key: 'request', label: 'Bên nhận cần', width: 3 }, { key: 'status', label: 'Trạng thái', width: 1.3, bold: true, color },
+      { key: 'note', label: 'Ghi chú', width: 4.2 }
+    ], sp.requests || []);
   } else if (code === 'BC-09') {
     const { doc } = l;
     l.pageTitle('Mức sẵn sàng dữ liệu');

@@ -402,7 +402,55 @@ async function loadBc09(db, companyId, params) {
   };
 }
 
-const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-09': loadBc09 };
+const BUNDLE_GAP_PATTERN = /bằng chứng|evidence|audit|thẩm tra|xác minh|pcf|14067/i;
+
+async function loadBc10(db, companyId, params) {
+  const bundleParams = [companyId];
+  let productFilter = '';
+  if (params.productId) { bundleParams.push(String(params.productId)); productFilter = ' AND b.product_id = $2'; }
+  const [company, bundleRes, dqlRows, gaps] = await Promise.all([
+    companyOf(db, companyId),
+    db.query(`SELECT b.id, b.version, b.status, b.product_id, b.manifest, b.file_size_bytes, b.created_at, b.completed_at,
+        p.sku, p.name AS product_name
+      FROM audit_bundles b JOIN products p ON p.id = b.product_id AND p.company_id = b.company_id
+      WHERE b.company_id = $1 AND b.status = 'completed'${productFilter}
+      ORDER BY b.completed_at DESC NULLS LAST, b.version DESC LIMIT 1`, bundleParams),
+    latestDql(db, companyId),
+    openGaps(db, companyId)
+  ]);
+  const bundle = bundleRes.rows[0] || null;
+  if (!bundle) return { company, bundle: null };
+  const evidenceIds = (bundle.manifest?.evidence || []).map((e) => e.evidenceDocumentId).filter(Boolean);
+  const [snapshotRes, reviewsRes, issuanceRes, linksRes, assuranceRes, evidenceRes] = await Promise.all([
+    db.query('SELECT version, calculated_at FROM latest_product_assessment_snapshots WHERE company_id = $1 AND product_id = $2', [companyId, bundle.product_id]),
+    db.query(`SELECT decision, qa_exceptions, notes, reviewed_at FROM audit_bundle_reviews
+      WHERE company_id = $1 AND audit_bundle_id = $2 ORDER BY reviewed_at DESC`, [companyId, bundle.id]),
+    db.query('SELECT issued_at, criteria FROM audit_bundle_issuances WHERE company_id = $1 AND audit_bundle_id = $2', [companyId, bundle.id]),
+    db.query(`SELECT label, expires_at, max_downloads, download_count, revoked_at, created_at FROM audit_bundle_share_links
+      WHERE company_id = $1 AND audit_bundle_id = $2 ORDER BY created_at`, [companyId, bundle.id]),
+    db.query(`SELECT outcome, provider_name, standard, statement_date, valid_to, recorded_at FROM audit_bundle_assurance_records
+      WHERE company_id = $1 AND audit_bundle_id = $2 ORDER BY recorded_at DESC`, [companyId, bundle.id]),
+    evidenceIds.length
+      ? db.query('SELECT id, document_name, status, valid_to FROM evidence_documents WHERE company_id = $1 AND id = ANY($2::uuid[])', [companyId, evidenceIds])
+      : { rows: [] }
+  ]);
+  return {
+    company,
+    asOf: new Date().toISOString().slice(0, 10),
+    recipient: params.recipient === 'verifier' ? 'verifier' : 'buyer',
+    bundle,
+    currentSnapshot: snapshotRes.rows[0] || null,
+    reviews: reviewsRes.rows,
+    issuance: issuanceRes.rows[0] || null,
+    shareLinks: linksRes.rows,
+    assurance: assuranceRes.rows,
+    evidenceStatus: evidenceRes.rows,
+    dqlRows,
+    dataGaps: gaps.filter((g) => g.current_status !== 'verified' && BUNDLE_GAP_PATTERN.test(`${g.regulation_tag || ''} ${g.data_group || ''}`))
+  };
+}
+
+const LOADERS = { 'BC-01': loadBc01, 'BC-02': loadBc02, 'BC-03': loadBc03, 'BC-04': loadBc04, 'BC-05': loadBc05, 'BC-09': loadBc09, 'BC-10': loadBc10 };
 
 /**
  * Đọc dữ liệu thật cho một báo cáo. Trả về { ok:true, source } hoặc { ok:false, code, message } khi không đủ điều kiện tạo.

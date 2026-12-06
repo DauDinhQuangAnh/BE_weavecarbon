@@ -13,7 +13,8 @@ const PARAMS = {
   'BC-03': { reportingYear: 2025 },
   'BC-04': { mode: 'single' },
   'BC-05': { includeTransport: 'yes' },
-  'BC-09': { purpose: 'general', asOf: '2026-12-04' }
+  'BC-09': { purpose: 'general', asOf: '2026-12-04' },
+  'BC-10': { recipient: 'buyer' }
 };
 const META = { reportId: 'rep-1', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'weavecarbon-sample-rules-v1', createdAt: '2026-12-04T10:00:00.000Z' };
 
@@ -31,7 +32,7 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-09', 'BC-10'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -76,6 +77,16 @@ describe('renderPdf', () => {
     guarded.answers[0].conclusion = 'Điện → khí ✓ xong ● kiểm tra';
     const parsed = await pdfParse(await renderPdf(definition, snapshot, guarded, META));
     expect(parsed.text.replace(/\s+/g, ' ')).toContain('Điện › khí ✓ xong • kiểm tra'.replace('✓', '•'));
+  });
+
+  test('BC-10 special page: evidence coverage by stage and the recipient checklist', async () => {
+    const { text } = await render('BC-10');
+    expect(text).toContain('Độ phủ bằng chứng theo giai đoạn');
+    expect(text).toContain('Vận chuyển & lưu kho');
+    expect(text).toContain('Bên nhận thường hỏi');
+    expect(text).toContain('Số PCF khớp lần tính mới nhất');
+    // Cụm cấm chỉ được xuất hiện trong mục "Báo cáo này không…" ở cuối, không ở phần đánh giá.
+    expect(text.split('Phạm vi & phương pháp')[0]).not.toMatch(/đạt chuẩn thẩm tra|đủ điều kiện được chấp nhận/);
   });
 
   test('real data PDF has no DEMO mark', async () => {

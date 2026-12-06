@@ -61,6 +61,11 @@ function normalizeParams(code, raw = {}) {
       if (asOf && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return { error: 'Ngày tính đến phải có dạng YYYY-MM-DD.' };
       return { value: { purpose, ...(asOf ? { asOf } : {}) } };
     }
+    case 'BC-10': {
+      const productId = String(p.productId || '').trim();
+      const recipient = p.recipient === 'verifier' ? 'verifier' : 'buyer';
+      return { value: { ...(productId ? { productId } : {}), recipient } };
+    }
     default:
       return { error: 'Loại báo cáo không tồn tại.' };
   }

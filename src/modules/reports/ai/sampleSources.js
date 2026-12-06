@@ -350,7 +350,70 @@ function bc09Sample() {
   };
 }
 
-const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-09': bc09Sample };
+function bc10Sample(params = {}) {
+  const ev = (n) => `sample-bundle-ev-${n}`;
+  const sha = (n) => String(n).repeat(64).slice(0, 64);
+  const evidence = [
+    { evidenceDocumentId: ev(1), evidenceType: 'bill_of_materials', filename: 'BOM-ao-thun-cotton.pdf', sha256: sha(1), reportingPeriodStart: '2026-01-01', reportingPeriodEnd: '2026-12-31', factorVersionIds: [], calculationTermNumbers: [1, 2] },
+    { evidenceDocumentId: ev(2), evidenceType: 'material_invoice', filename: 'Hoa-don-vai-Q2-2026.pdf', sha256: sha(2), reportingPeriodStart: '2026-04-01', reportingPeriodEnd: '2026-06-30', factorVersionIds: [], calculationTermNumbers: [1] },
+    { evidenceDocumentId: ev(3), evidenceType: 'electricity_bill', filename: 'Hoa-don-dien-xuong-may-2026.pdf', sha256: sha(3), reportingPeriodStart: '2026-01-01', reportingPeriodEnd: '2026-10-31', factorVersionIds: [], calculationTermNumbers: [3] },
+    { evidenceDocumentId: ev(4), evidenceType: 'packaging_specification', filename: 'Quy-cach-bao-bi.pdf', sha256: sha(4), reportingPeriodStart: '2026-01-01', reportingPeriodEnd: '2026-12-31', factorVersionIds: [], calculationTermNumbers: [5] },
+    { evidenceDocumentId: ev(5), evidenceType: 'emission_factor_certificate', filename: 'He-so-cotton-2025.pdf', sha256: sha(5), reportingPeriodStart: '2025-01-01', reportingPeriodEnd: '2026-12-31', factorVersionIds: ['F-COTTON-2025', 'F-GRID-VN-2023', 'F-CARTON-2024'], calculationTermNumbers: [] },
+    { evidenceDocumentId: ev(6), evidenceType: 'supplier_declaration', filename: 'Cam-ket-NCC-elastane.pdf', sha256: sha(6), reportingPeriodStart: null, reportingPeriodEnd: null, factorVersionIds: [], calculationTermNumbers: [2] }
+  ];
+  const term = (n, stage, detail, factorVersionId, activity, factor, missing) => ({
+    termKey: sha(n + 6).slice(0, 64), termIndex: n - 1, stage, detail, factorVersionId,
+    activityEvidenceDocumentIds: activity, factorEvidenceDocumentIds: factor, missing, status: missing.length ? 'incomplete' : 'covered'
+  });
+  const terms = [
+    term(1, 'materials', 'Vải cotton 95%', 'F-COTTON-2025', [ev(1), ev(2)], [ev(5)], []),
+    term(2, 'materials', 'Sợi elastane 5%', 'F-ELASTANE-2024', [ev(1)], [], ['factor_evidence']),
+    term(3, 'finished_goods_manufacturing', 'Điện cắt may', 'F-GRID-VN-2023', [ev(3)], [ev(5)], []),
+    term(4, 'finished_goods_manufacturing', 'Hơi nước lò hơi', 'F-STEAM-2024', [], [], ['activity_evidence', 'factor_evidence']),
+    term(5, 'packaging', 'Thùng carton', 'F-CARTON-2024', [ev(4)], [ev(5)], []),
+    term(6, 'logistics_and_storage', 'Vận chuyển nhà máy → cảng', 'F-TRUCK-2024', [], [], ['activity_evidence_term_mapping', 'factor_evidence'])
+  ];
+  return {
+    asOf: '2026-12-04',
+    recipient: params.recipient === 'verifier' ? 'verifier' : 'buyer',
+    bundle: {
+      id: 'sample-bundle-7', version: 2, status: 'completed', product_id: 'sample-p1', sku: 'AT-COT-01', product_name: 'Áo thun cotton',
+      created_at: '2026-11-01T03:00:00.000Z', completed_at: '2026-11-01T03:02:00.000Z', file_size_bytes: 4821331,
+      manifest: {
+        schemaVersion: 'weavecarbon-audit-bundle-v1', bundleVersion: 2, status: 'internal_review', assuranceStatus: 'not_verified',
+        product: { id: 'sample-p1', sku: 'AT-COT-01', name: 'Áo thun cotton' },
+        calculation: { snapshotId: 'sample-snap-2', version: 2, calculatedAt: '2026-08-10T02:00:00.000Z', engineVersion: 'engine-2026.08',
+          methodologyVersion: 'weavecarbon-pcf-2026.1', factorRegistryVersion: 'factors-v1', gwpBasis: 'IPCC AR6 GWP100', canonicalInputHash: sha('a'), contributionTermCount: 6 },
+        evidence,
+        termEvidenceCoverage: { schemaVersion: 'audit-term-evidence-coverage-v1', status: 'incomplete', termCount: 6, coveredTermCount: 3, missingTermCount: 3, terms },
+        manifestSha256: sha('b')
+      }
+    },
+    currentSnapshot: { version: 3, calculated_at: '2026-11-18T02:00:00.000Z' },
+    evidenceStatus: [
+      { id: ev(1), document_name: 'BOM áo thun cotton', status: 'locked', valid_to: null },
+      { id: ev(2), document_name: 'Hóa đơn vải Q2/2026', status: 'locked', valid_to: '2026-06-30' },
+      { id: ev(3), document_name: 'Hóa đơn điện xưởng may 2026', status: 'locked', valid_to: null },
+      { id: ev(4), document_name: 'Quy cách bao bì', status: 'reviewed', valid_to: null },
+      { id: ev(5), document_name: 'Hệ số cotton 2025', status: 'locked', valid_to: '2026-12-31' },
+      { id: ev(6), document_name: 'Cam kết NCC elastane', status: 'rejected', valid_to: null }
+    ],
+    reviews: [{ decision: 'approved', qa_exceptions: [{ code: 'QA-1', note: 'Elastane dùng hệ số thứ cấp' }], notes: 'Duyệt nội bộ, ghi chú hệ số elastane.', reviewed_at: '2026-11-02T08:00:00.000Z' }],
+    issuance: { issued_at: '2026-11-03T02:00:00.000Z', criteria: 'ISO 14067:2018 — phạm vi cradle-to-gate (mẫu)' },
+    shareLinks: [
+      { label: 'Buyer EU — đợt 1', expires_at: '2026-11-30T00:00:00.000Z', max_downloads: 5, download_count: 2, revoked_at: null, created_at: '2026-11-03T03:00:00.000Z' },
+      { label: 'Gửi nhầm', expires_at: '2027-01-31T00:00:00.000Z', max_downloads: 3, download_count: 0, revoked_at: '2026-11-04T01:00:00.000Z', created_at: '2026-11-04T00:30:00.000Z' }
+    ],
+    assurance: [],
+    dqlRows: [
+      { subject_type: 'activity', subject_reference: 'BOM áo thun cotton', data_quality_level: 'L3', overall_score: 3.3 },
+      { subject_type: 'emission_factor', subject_reference: 'Hệ số cotton (thứ cấp)', data_quality_level: 'L3', overall_score: 3.0 }
+    ],
+    dataGaps: []
+  };
+}
+
+const BUILDERS = { 'BC-01': bc01Sample, 'BC-02': bc02Sample, 'BC-03': bc03Sample, 'BC-04': bc04Sample, 'BC-05': bc05Sample, 'BC-09': bc09Sample, 'BC-10': bc10Sample };
 
 function getSampleSource(code, params = {}) {
   const build = BUILDERS[code];

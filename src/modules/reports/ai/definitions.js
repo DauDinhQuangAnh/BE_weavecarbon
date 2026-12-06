@@ -185,6 +185,34 @@ const DEFINITIONS = [
     never: [...COMMON_NEVER],
     scopeNotes: ['Báo cáo nội bộ về độ đầy đủ và chất lượng dữ liệu; không đánh giá tính hợp pháp của hồ sơ.'],
     references: ['Thang chất lượng dữ liệu WeaveCarbon L1–L5 (5 tiêu chí: thời gian, địa lý, công nghệ, độ đầy đủ, độ tin cậy)']
+  },
+  {
+    code: 'BC-10',
+    title: 'Gói bằng chứng (cho buyer / bên xác minh)',
+    shortTitle: 'Gói bằng chứng',
+    purpose: 'Rà soát mức sẵn sàng của gói bằng chứng trước khi gửi buyer hoặc bên xác minh: số liệu, chứng từ, hệ số, lịch sử rà soát.',
+    audience: 'Phụ trách ESG; người nhận là buyer hoặc bên thẩm tra — mỗi lần chuẩn bị gửi gói.',
+    subject: 'evidence_bundle',
+    params: [
+      { key: 'productId', label: 'Sản phẩm', type: 'product', required: false, help: 'Để trống = gói bằng chứng hoàn tất gần nhất.' },
+      { key: 'recipient', label: 'Người nhận', type: 'select', required: true,
+        options: [{ value: 'buyer', label: 'Buyer (khách hàng)' }, { value: 'verifier', label: 'Bên xác minh / thẩm tra' }] }
+    ],
+    questions: questions('BC10', [
+      { text: 'Tóm lại, gói này đã đủ để gửi đi chưa?', basis: 'Sheet Tổng quan: KPI và so sánh kỳ' },
+      { text: 'Số liệu nào chưa có chứng từ đi kèm?', basis: 'Sheet Độ phủ bằng chứng' },
+      { text: 'Bên nhận có thể sẽ hỏi gì, và gói đã có câu trả lời chưa?', basis: 'Sheet Yêu cầu bên nhận (theo loại người nhận)' },
+      { text: 'Có chứng từ nào hết hạn, chưa duyệt hoặc không khớp số liệu không?', basis: 'Sheet Mục lục bằng chứng: trạng thái, mã băm; sheet Hệ số & phiên bản' },
+      { text: 'Cần bổ sung gì trước khi gửi?', basis: 'Tổng hợp các câu trước + khoảng trống' }
+    ]),
+    never: [...COMMON_NEVER, 'Nói gói "đạt chuẩn thẩm tra" hay "đủ điều kiện được chấp nhận"', 'Hứa hoặc dự đoán bên nhận sẽ chấp nhận gói',
+      'Gọi kết quả thẩm tra khác với bản ghi thẩm tra đã lưu'],
+    scopeNotes: [
+      'Gói ZIP bất biến và link chia sẻ có thời hạn vẫn tạo ở trang Gói bằng chứng; báo cáo này chỉ rà soát mức sẵn sàng của gói đã tạo.',
+      'Bản này áp dụng cho gói bằng chứng theo sản phẩm (dấu chân carbon sản phẩm).',
+      'Độ phủ chứng từ theo quy tắc của gói: mỗi mục tính cần chứng từ hoạt động và chứng từ hệ số có ghi kỳ và gắn đúng mục.'
+    ],
+    references: ['ISO 14067:2018', 'ISO 14064-3:2019 (xác minh)', 'GHG Protocol Product Standard']
   }
 ].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', ...definition }));
 
