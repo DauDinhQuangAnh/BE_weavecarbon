@@ -995,6 +995,16 @@ function qualityBlock(l, snapshot, assessment) {
   }
 }
 
+/**
+ * Khung tham chiếu lấy từ sheet "Nguồn & phương pháp" (PP) của chính báo cáo, để PDF luôn khớp XLSX
+ * (vd. BC-12 chỉ nêu CMIP6 khi chạy dự phóng); chỉ dùng định nghĩa khi sheet PP không có dòng nào.
+ */
+function referencesFor(definition, snapshot) {
+  const pp = (snapshot?.sheets || []).find((s) => s.key === 'PP');
+  const fromSheet = pp ? pp.rows.filter((r) => r.item === 'Khung tham chiếu').map((r) => r.value).filter(Boolean) : [];
+  return fromSheet.length ? fromSheet : (definition.references || []);
+}
+
 function scopeGroups(definition) {
   const never = (definition.never || []).map((n) => n.charAt(0).toLowerCase() + n.slice(1).replace(/\.$/, ''));
   return [
@@ -1155,8 +1165,9 @@ function renderPdf(definition, snapshot, assessment, meta) {
       const qualityAt = pageNo() + 1;
       qualityBlock(l, snapshot, assessment);
       // Phạm vi và thông tin phiên bản là trang khép lại: không để khối phiên bản rơi một mình sang trang mới.
-      if (doc.y + scopeHeight(doc, definition) + versionLayout(doc, definition, meta).height > CONTENT_BOTTOM) l.newPage();
-      scopeBlock(l, definition);
+      const scoped = { ...definition, references: referencesFor(definition, snapshot) };
+      if (doc.y + scopeHeight(doc, scoped) + versionLayout(doc, definition, meta).height > CONTENT_BOTTOM) l.newPage();
+      scopeBlock(l, scoped);
       versionBlock(l, definition, meta);
       doc.switchToPage(0);
       drawToc(doc, toc, [

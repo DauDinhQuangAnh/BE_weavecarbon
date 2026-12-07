@@ -13,18 +13,20 @@ function direction(pct) {
   return pct >= 0 ? `tăng ${fmt(pct)}%` : `giảm ${fmt(Math.abs(pct))}%`;
 }
 
+/** Chứng từ hoặc phần đã xác nhận dưới mức này thì độ tin cậy không được là "Cao". */
+const WEAK_PROOF_PCT = 50;
+
 function confidenceFrom(quality) {
   const p = quality?.l3PlusPct;
   if (p === null || p === undefined) return 'low';
-  return p >= 80 ? 'high' : (p >= 60 ? 'medium' : 'low');
+  const base = p >= 80 ? 'high' : (p >= 60 ? 'medium' : 'low');
+  const weak = (v) => v !== null && v !== undefined && v < WEAK_PROOF_PCT;
+  return base === 'high' && (weak(quality.evidencePct) || weak(quality.verifiedPct)) ? 'medium' : base;
 }
 
 function answer(questionId, conclusion, evidence, actions, status, confidence) {
   return { question_id: questionId, conclusion, evidence, actions, status, confidence };
 }
-
-/** Chứng từ hoặc phần đã xác nhận dưới 50% thì không được kết luận "Ổn" hay độ tin cậy cao. */
-const WEAK_PROOF_PCT = 50;
 
 function qualityAnswer(id, pack) {
   const q = pack.quality;
@@ -36,8 +38,8 @@ function qualityAnswer(id, pack) {
   const status = q.l3PlusPct === null ? 'missing' : (q.l3PlusPct >= 80 && !weakProof ? 'ok' : 'watch');
   const level = status === 'ok' ? 'khá' : 'vừa phải';
   const conclusion = parts.length ? `Tin được ở mức ${level}: ${parts.join(', ')}.` : 'Chưa có đánh giá chất lượng dữ liệu cho phần này.';
-  const base = confidenceFrom(q);
-  const confidence = weakProof && base === 'high' ? 'medium' : base;
+  // Chứng từ hoặc phần đã xác nhận dưới 50%: không "Ổn"; độ tin cậy đã được confidenceFrom giới hạn.
+  const confidence = confidenceFrom(q);
   const gap = q.gaps[0];
   return answer(id, conclusion, [{ text: `Còn ${q.gaps.length} khoảng trống dữ liệu`, ref: 'QUALITY' }],
     gap ? [`${gap.action} (${gap.group})`] : [], status, confidence);
@@ -727,4 +729,4 @@ function sampleAssessment(definition, pack) {
   };
 }
 
-module.exports = { sampleAssessment };
+module.exports = { sampleAssessment, confidenceFrom };

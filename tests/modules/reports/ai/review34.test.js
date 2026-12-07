@@ -272,3 +272,46 @@ describe('Mục 13 — BC-12 chỉ nêu CMIP6 khi chạy kịch bản dự phón
     expect(refs(projection).join(' ')).toMatch(/CMIP6/);
   });
 });
+
+describe('Kiểm thử lại — mục 1: BC-12 PDF in "Khung tham chiếu" giống sheet Nguồn & phương pháp', () => {
+  const pdfParse = require('pdf-parse/lib/pdf-parse.js');
+  const { renderPdf } = require('../../../../src/modules/reports/ai/pdf');
+  const META = { reportId: 'r', snapshotSha256: 'b'.repeat(64), provider: 'sample', model: 'm', createdAt: '2026-12-04T10:00:00.000Z' };
+  async function pdfText(params) {
+    const definition = getDefinition('BC-12');
+    const snapshot = buildSnapshot('BC-12', getSampleSource('BC-12', params), params);
+    const pack = buildDataPack(definition, snapshot);
+    const guarded = guardAssessment(definition, pack, sampleAssessment(definition, pack)).assessment;
+    return (await pdfParse(await renderPdf(definition, snapshot, guarded, META))).text.replace(/\s+/g, ' ');
+  }
+  test('kịch bản quan trắc: không in CMIP6; vẫn in ERA5-Land và TCFD', async () => {
+    const text = await pdfText({ scenarioKind: 'historical', subjects: 'all' });
+    expect(text).not.toMatch(/CMIP6/);
+    expect(text).toMatch(/ERA5-Land \(Copernicus\)/);
+    expect(text).toMatch(/TCFD — rủi ro vật lý/);
+  });
+  test('kịch bản dự phóng: có CMIP6', async () => {
+    expect(await pdfText({ scenarioKind: 'projection', subjects: 'all' })).toMatch(/CMIP6/);
+  });
+});
+
+describe('Kiểm thử lại — mục 2: confidenceFrom không trả "high" khi chứng từ hoặc phần đã xác nhận dưới 50%', () => {
+  const { confidenceFrom } = require('../../../../src/modules/reports/ai/sampleAssessment');
+  test.each([
+    [{ l3PlusPct: 100, evidencePct: 33.3, verifiedPct: 33.3 }, 'medium'],
+    [{ l3PlusPct: 100, evidencePct: 80, verifiedPct: 25 }, 'medium'],
+    [{ l3PlusPct: 100, evidencePct: 49.9, verifiedPct: null }, 'medium'],
+    [{ l3PlusPct: 100, evidencePct: 50, verifiedPct: 66.7 }, 'high'],
+    [{ l3PlusPct: 100, evidencePct: null, verifiedPct: null }, 'high'],
+    [{ l3PlusPct: 70, evidencePct: 10, verifiedPct: 10 }, 'medium'],
+    [{ l3PlusPct: 40, evidencePct: 90, verifiedPct: 90 }, 'low'],
+    [{ l3PlusPct: null, evidencePct: 90, verifiedPct: 90 }, 'low']
+  ])('%j → %s', (quality, expected) => {
+    expect(confidenceFrom(quality)).toBe(expected);
+  });
+  test('BC-06: câu 5 không cao hơn câu 4', () => {
+    const { assessment } = run('BC-06');
+    expect(ans(assessment, 'BC06-Q4').confidence).toBe('medium');
+    expect(ans(assessment, 'BC06-Q5').confidence).toBe('medium');
+  });
+});
