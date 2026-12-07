@@ -77,4 +77,24 @@ describe('R13 corporate GHG inventory controls', () => {
     expect(deriveCorporateGhgStatus(inventory, evidence.map((item, index) => index ? item : { ...item, checksumSha256: 'f'.repeat(64) })).status)
       .toBe('evidence_review_required');
   });
+
+  // Hợp đồng mà FE /emissions và /overview dựa vào (live 07/12):
+  // - khai "Không gồm Scope 3" thì tổng Scope 3 là null, tổng gộp chỉ gồm Scope 1 + Scope 2 location-based,
+  //   dù activitySnapshot vẫn có dòng Scope 3 (FE hiển thị riêng dòng đó, tỷ trọng tính trên tổng các dòng);
+  // - phát hiện thiếu dữ liệu ghi theo từng dòng với path activitySources[i] để FE gộp và nêu tên dòng.
+  test('keeps declared Scope 3 out of totals and reports per-row findings with activity paths', () => {
+    const scope3Row = { ...activity[0], sourceReference: 'MAT-1', scope: 'scope3', category: 'purchased_goods_and_services',
+      accountingMethod: 'spend_based', activityValue: 100, activityUnit: 'USD', emissionFactor: 1, factorUnit: 'kg CO2e/USD',
+      calculatedCo2eKg: 100, reportedCo2eKg: 100 };
+    const evaluated = evaluateCorporateGhgInventory(input, [...activity, scope3Row], evidence);
+    expect(evaluated.result.totals.scope3KgCo2e).toBeNull();
+    expect(evaluated.result.totals.grossScope1AndLocationScope2KgCo2e).toBe(650);
+    expect(evaluated.activitySnapshot.filter((row) => row.scope === 'scope3')).toHaveLength(1);
+
+    const incomplete = evaluateCorporateGhgInventory(input,
+      activity.map((row) => ({ ...row, evidenceDocumentIds: [] })), evidence);
+    const rows = incomplete.result.findings.filter((item) => item.code === 'GHG_ACTIVITY_SOURCE_INCOMPLETE');
+    expect(rows.map((item) => item.path)).toEqual(['activitySources[0]', 'activitySources[1]']);
+  });
 });
+
