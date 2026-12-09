@@ -188,6 +188,37 @@ describe('AI report service', () => {
   });
 });
 
+describe('chi tiết báo cáo kèm kiểm tra trước phát hành', () => {
+  const { countChecks } = require('../../../../src/modules/reports/ai/issueChecks');
+
+  test('báo cáo hoàn tất trả checks (10 dòng) và scan tính từ snapshot đã lưu; danh sách không kèm', async () => {
+    const { service, repository } = setup();
+    const { report } = await service.createReport(COMPANY, USER, { code: 'BC-03', params: { reportingYear: 2025 }, useSample: true });
+    await service.runReport(report.id, COMPANY);
+    const detail = await service.getReport(report.id, COMPANY);
+    expect(detail.status).toBe('completed');
+    expect(detail.checks.items).toHaveLength(10);
+    const { pass, warning, blocker, info } = detail.checks;
+    expect({ pass, warning, blocker, info }).toEqual(countChecks(detail.checks.items));
+    const row = await repository.findById(report.id, COMPANY);
+    expect(detail.scan).toEqual({
+      dataRows: row.snapshot.sheets.reduce((n, sh) => n + sh.rows.length, 0),
+      sheets: row.snapshot.sheets.length,
+      evidencePct: row.snapshot.quality.evidencePct
+    });
+    const [listed] = await service.listReports(COMPANY);
+    expect(listed.checks).toBeUndefined();
+  });
+
+  test('báo cáo chưa có snapshot trả checks và scan là null', async () => {
+    const { service } = setup();
+    const { report } = await service.createReport(COMPANY, USER, { code: 'BC-03', params: { reportingYear: 2025 }, useSample: true });
+    const detail = await service.getReport(report.id, COMPANY);
+    expect(detail.checks).toBeNull();
+    expect(detail.scan).toBeNull();
+  });
+});
+
 describe('in-flight limit', () => {
   test('refuses a new report while 5 are still running for the company', async () => {
     const repository = createMemoryRepository();

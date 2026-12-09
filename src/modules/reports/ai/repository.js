@@ -38,6 +38,11 @@ function createPgRepository(db) {
       const r = await db.query(`SELECT ${LIGHT_COLUMNS} FROM ai_reports WHERE id = $1 AND company_id = $2`, [id, companyId]);
       return r.rows[0] || null;
     },
+    /** Như findLight, kèm snapshot + assessment để tính kiểm tra trước phát hành (không tải tệp). */
+    async findForChecks(id, companyId) {
+      const r = await db.query(`SELECT ${LIGHT_COLUMNS}, snapshot, assessment FROM ai_reports WHERE id = $1 AND company_id = $2`, [id, companyId]);
+      return r.rows[0] || null;
+    },
     /** Số báo cáo đang chạy (bỏ qua bản kẹt quá 1 giờ để không chặn mãi). */
     async countActive(companyId) {
       const r = await db.query(`SELECT count(*)::int AS n FROM ai_reports
@@ -95,6 +100,10 @@ function createMemoryRepository() {
     async findLight(id, companyId) {
       const row = rows.get(id);
       return row && row.company_id === companyId ? light(row) : null;
+    },
+    async findForChecks(id, companyId) {
+      const row = rows.get(id);
+      return row && row.company_id === companyId ? { ...light(row), snapshot: row.snapshot || null, assessment: row.assessment || null } : null;
     },
     async countActive(companyId) {
       return [...rows.values()].filter((r) => r.company_id === companyId && ['queued', 'computing', 'data_ready', 'assessing'].includes(r.status)).length;

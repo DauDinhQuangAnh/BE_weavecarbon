@@ -11,6 +11,7 @@ const { runAssessment, AiUnavailableError } = require('./provider');
 const { renderPdf } = require('./pdf');
 const { sha256Hex } = require('./hash');
 const { createPgRepository, createMemoryRepository } = require('./repository');
+const { issueChecks, countChecks, dataRowCount } = require('./issueChecks');
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PDF_MIME = 'application/pdf';
@@ -313,7 +314,17 @@ function createAiReportService({
     },
 
     async getReport(reportId, companyId) {
-      return publicReport(await repository.findLight(reportId, companyId));
+      const row = await repository.findForChecks(reportId, companyId);
+      const report = publicReport(row);
+      if (!report) return null;
+      // Kiểm tra trước phát hành + số liệu đã quét, tính lại từ snapshot đã lưu (không gọi AI).
+      if (!row.snapshot) return { ...report, checks: null, scan: null };
+      const items = issueChecks({ snapshot: row.snapshot, assessment: row.assessment || null, status: row.status, removedAnswers: report.removedAnswers });
+      return {
+        ...report,
+        checks: { ...countChecks(items), items },
+        scan: { dataRows: dataRowCount(row.snapshot), sheets: (row.snapshot.sheets || []).length, evidencePct: row.snapshot.quality?.evidencePct ?? null }
+      };
     },
 
     async getFile(reportId, companyId, kind) {
