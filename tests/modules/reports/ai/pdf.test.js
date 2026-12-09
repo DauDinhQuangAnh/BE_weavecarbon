@@ -39,6 +39,15 @@ async function render(code, { isSample = true, metaOverrides = {} } = {}) {
   return { buffer, text: parsed.text.replace(/\s+/g, ' '), pages: parsed.numpages, definition, guarded };
 }
 
+/**
+ * Phần kết quả (sau dải B, trước dải D), bỏ dải A "Phạm vi…" — nơi được phép nêu "Báo cáo này không …".
+ */
+function bodyText(text) {
+  const start = text.indexOf('Kết quả & nhận định');
+  const end = text.lastIndexOf('Phụ lục & truy vết');
+  return text.slice(start, end > start ? end : undefined);
+}
+
 describe('renderPdf', () => {
   test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14', 'BC-15'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
@@ -96,7 +105,7 @@ describe('renderPdf', () => {
     expect(text).toContain('Bên nhận thường hỏi');
     expect(text).toContain('Số PCF khớp lần tính mới nhất');
     // Cụm cấm chỉ được xuất hiện trong mục "Báo cáo này không…" ở cuối, không ở phần đánh giá.
-    expect(text.split('Phạm vi & phương pháp')[0]).not.toMatch(/đạt chuẩn thẩm tra|đủ điều kiện được chấp nhận/);
+    expect(bodyText(text)).not.toMatch(/đạt chuẩn thẩm tra|đủ điều kiện được chấp nhận/);
   });
 
   test('BC-06 special page: cumulative emissions against the pro-rata quota, initiatives in the position', async () => {
@@ -170,7 +179,7 @@ describe('renderPdf', () => {
     expect(text).toContain('Lệch');
     expect(text).toContain('Danh mục chứng từ');
     expect(text).toContain('Dữ liệu tờ khai nhập khẩu EU (R05)');
-    expect(text.split('Phạm vi & phương pháp')[0]).not.toMatch(/hợp lệ để thông quan/);
+    expect(bodyText(text)).not.toMatch(/hợp lệ để thông quan/);
   });
 
   test('BC-07 special page: pathway to target and initiative progress table', async () => {

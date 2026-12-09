@@ -184,10 +184,10 @@ function createAiReportService({
     await queue.enqueueWithReceipt(task);
   }
 
-  async function renderAndStore(row, definition, snapshot, assessmentResult) {
+  async function renderAndStore(row, definition, snapshot, assessmentResult, { status = 'completed', removedAnswers = 0 } = {}) {
     const pdf = await renderPdf(definition, snapshot, assessmentResult.assessment, {
       reportId: row.id, snapshotSha256: row.snapshot_sha256, provider: assessmentResult.provider, model: assessmentResult.model,
-      createdAt: row.created_at, reviewedBy: row.reviewed_by_name, reviewedAt: row.reviewed_at
+      createdAt: row.created_at, reviewedBy: row.reviewed_by_name, reviewedAt: row.reviewed_at, status, removedAnswers
     });
     return { pdf, pdf_sha256: sha256Hex(pdf) };
   }
@@ -223,7 +223,7 @@ function createAiReportService({
       });
       return;
     }
-    const files = await renderAndStore(row, definition, snapshot, result);
+    const files = await renderAndStore(row, definition, snapshot, result, { removedAnswers: guard.removed ? guard.removed.length : 0 });
     await repository.update(row.id, row.company_id, {
       status: 'completed', error_code: null, error_message: null, assessment: result.assessment, guard_result: guard,
       ai_provider: result.provider, ai_model: result.model, prompt_sha256: result.promptSha256, ...files, completed_at: now()
@@ -303,7 +303,7 @@ function createAiReportService({
         const definition = getDefinition(row.definition_code);
         Object.assign(patch, await renderAndStore({ ...row, reviewed_by_name: clean, reviewed_at: reviewedAt }, definition, row.snapshot, {
           assessment: row.assessment, provider: row.ai_provider, model: row.ai_model
-        }));
+        }, { removedAnswers: Array.isArray(row.guard_result?.removed) ? row.guard_result.removed.length : 0 }));
       }
       const updated = await repository.update(reportId, companyId, patch);
       return { report: publicReport(updated) };

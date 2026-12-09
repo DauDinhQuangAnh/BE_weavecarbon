@@ -148,19 +148,17 @@ describe('PDF layout with long labels', () => {
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }],
     ['BC-15', { period: '2026-11' }]
-  ])('%s: cover table of contents points at the pages where each section starts', async (code, params) => {
+  ])('%s: "Cấu trúc báo cáo" (trang 2) trỏ đúng trang bắt đầu từng mục', async (code, params) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, params), params);
-    const titleIs = (text) => items.find((i) => i.page > 1 && Math.abs(i.size - 21) < 0.1 && i.str.startsWith(text));
-    const dividerTitle = items.find((i) => i.page > 1 && Math.abs(i.size - 33) < 0.1 && i.str.startsWith('Kết quả & nhận định'));
-    const tocNumber = (label) => {
-      const row = items.find((i) => i.page === 1 && i.str.includes(label));
-      const num = items.find((i) => i.page === 1 && i !== row && Math.abs(i.y - row.y) < 1 && /^\d+$/.test(i.str.trim()));
-      return Number(num.str);
-    };
-    expect(tocNumber('Tóm tắt & số liệu chính')).toBe(titleIs('Tóm tắt').page);
-    expect(tocNumber('Kết quả & nhận định')).toBe(dividerTitle.page);
-    expect(tocNumber('Đề xuất ưu tiên')).toBe(titleIs('Đề xuất ưu tiên').page);
-    expect(tocNumber('Chất lượng dữ liệu & phạm vi')).toBe(titleIs('Chất lượng dữ liệu & phạm vi').page);
+    const headings = items.filter((i) => i.page > 2 && Math.abs(i.size - (21 * 0.65 + 1.5)) < 0.1 && /^\d+\. /.test(i.str));
+    expect(headings.length).toBeGreaterThanOrEqual(8);
+    for (const h of headings) {
+      const label = h.str.trim();
+      const row = items.find((i) => i.page === 2 && i.str.trim() === label);
+      expect(row).toBeDefined();
+      const num = items.find((i) => i.page === 2 && i !== row && Math.abs(i.y - row.y) < 1 && i.x > row.x && /^\d+$/.test(i.str.trim()));
+      expect(Number(num.str)).toBe(h.page);
+    }
   });
 
   test.each([
@@ -178,19 +176,20 @@ describe('PDF layout with long labels', () => {
     ['BC-13', {}],
     ['BC-14', { market: 'EU' }],
     ['BC-15', { period: '2026-11' }]
-  ])('%s: the version block never sits alone on the last page', async (code, params) => {
+  ])('%s: dải D luôn đi cùng mục "Thông tin phiên bản"', async (code, params) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, params), params);
-    const version = items.find((i) => i.str.startsWith('Thông tin phiên bản'));
-    const scope = items.find((i) => i.str.startsWith('Phạm vi & phương pháp'));
-    expect(version.page).toBe(scope.page);
-    expect(version.y).toBeLessThan(scope.y);
+    // Dải D không bị bỏ lại một mình cuối trang: mục "Thông tin phiên bản" luôn cùng trang, ngay dưới dải.
+    const band = items.find((i) => i.page > 2 && i.str.startsWith('Phụ lục & truy vết'));
+    const version = items.find((i) => i.page > 2 && /^\d+\. Thông tin phiên bản/.test(i.str));
+    expect(version.page).toBe(band.page);
+    expect(version.y).toBeLessThan(band.y);
   });
 
   const SAMPLE_PARAMS = { 'BC-01': {}, 'BC-02': { reportingYear: 2025 }, 'BC-03': { reportingYear: 2025 }, 'BC-04': {}, 'BC-05': { includeTransport: 'yes' }, 'BC-06': { reportingYear: 2026 }, 'BC-07': {}, 'BC-09': {}, 'BC-10': { recipient: 'verifier' }, 'BC-08': { cnCode: '72085100' }, 'BC-11': {}, 'BC-12': { scenarioKind: 'historical', subjects: 'all' }, 'BC-13': {}, 'BC-14': { market: 'EU' }, 'BC-15': { period: '2026-11' } };
 
-  test.each(Object.keys(SAMPLE_PARAMS))('%s: cover "File đi kèm" file name stays on one line', async (code) => {
+  test.each(Object.keys(SAMPLE_PARAMS))('%s: tên file Excel đi kèm (trang 2) nằm trên một dòng', async (code) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
-    const names = items.filter((i) => i.page === 1 && i.str.startsWith(`${code}_`));
+    const names = items.filter((i) => i.page === 2 && i.str.startsWith(`${code}_`));
     expect(names.map((i) => i.str)).toEqual([expect.stringMatching(new RegExp(`^${code}_.*_DEMO\\.xlsx$`))]);
   });
 
@@ -210,7 +209,8 @@ describe('PDF layout with long labels', () => {
 
   test('BC-02: KPI label "(Scope 1 + 2)" is not split across lines', async () => {
     const { items } = await renderWithPositions('BC-02', getSampleSource('BC-02', {}), { reportingYear: 2025 });
-    const lines = items.filter((i) => i.page === 2 && Math.abs(i.size - 9) < 0.05).map((i) => i.str.replace(/\u00a0/g, ' ').trim());
+    // Lưới KPI của mục "Số liệu chính" (dải B), không ghim số trang.
+    const lines = items.filter((i) => i.page > 2 && Math.abs(i.size - 9) < 0.05).map((i) => i.str.replace(/\u00a0/g, ' ').trim());
     expect(lines).toContain('(Scope 1 + 2)');
   });
 

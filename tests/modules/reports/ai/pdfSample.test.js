@@ -86,3 +86,59 @@ describe('PDF theo mẫu WC-STEEL — trang bìa', () => {
     expect(pageTexts[1]).not.toContain('Mục đích tài liệu');
   });
 });
+
+/** Mục lục trang 2: "n. Tiêu đề  trang". Trả về [{ number, title, page }]. */
+function tocEntries(page2) {
+  const toc = page2.slice(page2.indexOf('Cấu trúc báo cáo') + 'Cấu trúc báo cáo'.length).split(/ WEAVECARBON \| | WC-BC-/)[0];
+  const parts = toc.split(/(?:^| )(\d{1,2})\. /).slice(1);
+  const out = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const m = parts[i + 1].trim().match(/^(.*) (\d+)$/);
+    if (m) out.push({ number: Number(parts[i]), title: m[1].trim(), page: Number(m[2]) });
+  }
+  return out;
+}
+
+describe('PDF theo mẫu WC-STEEL — tổng quan, kiểm tra, phụ lục', () => {
+  test('trang 2: REPORT OVERVIEW, thẻ kiểm soát, 4 ô kiểm tra đúng số, mục lục trỏ đúng trang', async () => {
+    const r = await render('BC-03');
+    const page2 = r.pageTexts[1];
+    for (const label of ['REPORT OVERVIEW', 'Tóm tắt báo cáo & kiểm soát tài liệu', 'MÃ BÁO CÁO', 'PHÂN LOẠI', 'File Excel đi kèm', 'Cấu trúc báo cáo']) {
+      expect(page2).toContain(label);
+    }
+    const counts = countChecks(issueChecks({ snapshot: r.snapshot, assessment: r.assessment, status: 'completed', removedAnswers: 0 }));
+    for (const level of ['pass', 'warning', 'blocker', 'info']) expect(page2).toContain(`${counts[level]} ${level.toUpperCase()}`);
+    const entries = tocEntries(page2);
+    expect(entries.length).toBeGreaterThanOrEqual(8);
+    entries.forEach((e, i) => {
+      expect(e.number).toBe(i + 1);
+      expect(r.pageTexts[e.page - 1]).toContain(`${e.number}. ${e.title}`);
+    });
+    for (const title of ['Đối tượng, mục tiêu và phạm vi', 'Căn cứ & khung tham chiếu', 'Phương pháp', 'Số liệu chính', 'Câu hỏi & trả lời', 'Đề xuất ưu tiên', 'Chất lượng dữ liệu', 'Kết luận', 'Thông tin phiên bản']) {
+      expect(entries.map((e) => e.title)).toContain(title);
+    }
+  });
+
+  test('trang 3: ISSUE READINESS với đủ 10 kiểm tra', async () => {
+    const r = await render('BC-03');
+    const page3 = r.pageTexts[2];
+    expect(page3).toContain('ISSUE READINESS');
+    expect(page3).toContain('Kiểm tra trước khi phát hành');
+    const items = issueChecks({ snapshot: r.snapshot, assessment: r.assessment, status: 'completed', removedAnswers: 0 });
+    for (const c of items) expect(page3).toContain(c.label);
+  });
+
+  test('báo cáo partial: ô BLOCKER = 1 và dòng "Câu trả lời AI đầy đủ" là BLOCKER', async () => {
+    const r = await render('BC-03', { meta: { status: 'partial' } });
+    expect(r.pageTexts[1]).toContain('1 BLOCKER');
+    expect(r.pageTexts[2]).toMatch(/Câu trả lời AI đầy đủ BLOCKER/);
+  });
+
+  test('phần D: AUTHORITATIVE BASIS, nguồn pháp lý / tiêu chuẩn và hai thẻ ký', async () => {
+    const { all } = await render('BC-08');
+    const d = all.slice(all.lastIndexOf('Phụ lục & truy vết'));
+    for (const label of ['Thông tin phiên bản', 'AUTHORITATIVE BASIS', 'Nguồn pháp lý / tiêu chuẩn', 'TRẠNG THÁI HỆ THỐNG', 'YÊU CẦU TIẾP THEO', 'Người duyệt rà soát trước khi dùng ra bên ngoài']) {
+      expect(d).toContain(label);
+    }
+  });
+});

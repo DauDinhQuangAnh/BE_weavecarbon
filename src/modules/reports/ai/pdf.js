@@ -8,7 +8,7 @@
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const { fmt, fmtDate, fmtDay } = require('./format');
-const { issueChecks } = require('./issueChecks');
+const { issueChecks, countChecks, dataRowCount, LEVEL_LABEL } = require('./issueChecks');
 
 const FONT_DIR = path.join(__dirname, '..', '..', '..', 'assets', 'fonts');
 const F = 'VN';
@@ -143,10 +143,10 @@ class Layout {
   }
 
   /** Dải phần A–D: nền #173d27, ô chữ cái #8fb56f, tiêu đề trắng, mô tả #d7e5d5. Luôn kèm chỗ cho mục đầu tiên. */
-  partBand(letter, title, subtitle) {
+  partBand(letter, title, subtitle, { reserve = 120 } = {}) {
     const { doc } = this;
     const h = 48;
-    this.ensure(h + 120);
+    this.ensure(h + 18 + reserve);
     if (doc.y > CONTENT_TOP + 4) doc.y += 10;
     const x = M - 12;
     const w = CW + 24;
@@ -529,14 +529,148 @@ function cover(l, definition, snapshot, meta) {
   return null;
 }
 
-function drawToc(doc, toc, entries) {
-  let y = toc.tocTop;
-  entries.forEach(([label, page], i) => {
-    doc.font(F).fontSize(10.5).fillColor(C.body).text(`${i + 1}. ${label}`, toc.tocX, y + 4, { width: toc.tocW - 30, lineBreak: false, ellipsis: true });
-    doc.font(F).fontSize(10.5).fillColor(C.muted).text(String(page), toc.tocX, y + 4, { width: toc.tocW, align: 'right', lineBreak: false });
-    doc.moveTo(toc.tocX, y + 25).lineTo(toc.tocX + toc.tocW, y + 25).lineWidth(0.75).strokeColor(C.rule).stroke();
-    y += 29;
+const TOC_ROWS = 9;
+const TOC_ROW_H = 14;
+
+/** Tiêu đề không đánh số của trang tổng quan/kiểm tra (h2 của mẫu). */
+function plainTitle(l, text) {
+  const { doc } = l;
+  doc.font(F).fontSize(21 * PX + 1.5).fillColor(T.h2).text(text, M, doc.y, { width: CW });
+  doc.y += 6;
+}
+
+function intro(l, text, { width = CW, x = M, after = 5 } = {}) {
+  const { doc } = l;
+  doc.font(F).fontSize(8.5).fillColor(T.para).text(text, x, doc.y, { width, lineGap: 1.5 });
+  doc.y += after;
+}
+
+function excelFileName(definition, snapshot) {
+  return `${[definition.code, asciiSlug(snapshot.meta.periodLabel), snapshot.meta.isSample ? 'DEMO' : null].filter(Boolean).join('_')}.xlsx`;
+}
+
+// ── Tóm tắt báo cáo & kiểm soát tài liệu (trang 2) ───────────────────
+function overviewPage(l, definition, snapshot, assessment, meta, checks) {
+  const { doc } = l;
+  const sm = snapshot.meta;
+  l.newPage();
+  l.eyebrow('REPORT OVERVIEW');
+  plainTitle(l, 'Tóm tắt báo cáo & kiểm soát tài liệu');
+  const top = doc.y + 2;
+  const gap = 14;
+  const leftW = (CW - gap) * (1.45 / 2.2);
+  const rightW = CW - gap - leftW;
+  const rx = M + leftW + gap;
+
+  // Trái: đoạn mở đầu + bảng sự kiện.
+  doc.y = top;
+  intro(l, `${definition.title} cho ${sm.subjectLabel || sm.companyName || 'doanh nghiệp'}, kỳ ${sm.periodLabel || '—'}. ${definition.purpose}`, { width: leftW });
+  const headline = (assessment.summary || [])[0];
+  if (headline && headline.statement) intro(l, headline.statement, { width: leftW, after: 9 });
+  const sheets = (snapshot.sheets || []).length;
+  l.factTable([
+    ['Doanh nghiệp', sm.companyName],
+    ['Đối tượng', sm.subjectLabel],
+    ['Kỳ', sm.previousPeriodLabel ? `${sm.periodLabel} (so với ${sm.previousPeriodLabel})` : sm.periodLabel],
+    ['Nguồn dữ liệu', `${dataRowCount(snapshot)} dòng dữ liệu trong ${sheets} bảng của WeaveCarbon`],
+    ['File Excel đi kèm', excelFileName(definition, snapshot)]
+  ], { width: leftW });
+  const leftBottom = doc.y;
+
+  // Phải: thẻ kiểm soát tài liệu.
+  const rows = [
+    ['MÃ BÁO CÁO', reportNumber(definition, snapshot)],
+    ['BÁO CÁO', `${definition.code} · ${definition.title}`],
+    ['KỲ', sm.periodLabel || '—'],
+    ['TRẠNG THÁI', meta.reviewedBy ? `Đã duyệt: ${meta.reviewedBy}` : 'Chờ người duyệt'],
+    ['PHÂN LOẠI', sm.isSample ? 'Báo cáo AI · DỮ LIỆU MẪU' : 'Báo cáo AI · chưa xác minh độc lập']
+  ];
+  const pad = 9;
+  const innerW = rightW - 2 * pad;
+  const heights = rows.map(([, v]) => doc.font(FB).fontSize(7.5).heightOfString(v, { width: innerW }) + 6 + 6);
+  const cardH = heights.reduce((a, b) => a + b, 0) + (rows.length - 1) * 7 + 2 * pad;
+  doc.roundedRect(rx, top, rightW, cardH, 8).fillAndStroke(T.card, T.border);
+  let y = top + pad;
+  rows.forEach(([label, value], i) => {
+    if (i > 0) {
+      doc.moveTo(rx + pad, y - 4).lineTo(rx + rightW - pad, y - 4).lineWidth(0.5).strokeColor('#e5ece1').stroke();
+    }
+    doc.font(F).fontSize(5.9).fillColor(T.muted).text(label, rx + pad, y, { lineBreak: false });
+    doc.font(FB).fontSize(7.5).fillColor(T.ink).text(value, rx + pad, y + 8, { width: innerW });
+    y += heights[i] + 7;
   });
+  doc.lineWidth(0.75);
+
+  doc.y = Math.max(leftBottom, top + cardH) + 6;
+  l.checkTiles(countChecks(checks));
+  doc.moveTo(M, doc.y).lineTo(M + CW, doc.y).lineWidth(0.6).strokeColor(T.border).stroke();
+  doc.y += 9;
+  doc.font(F).fontSize(9).fillColor(T.h3).text('Cấu trúc báo cáo', M, doc.y);
+  doc.y += 5;
+  const toc = { page: l.pageNo() - 1, top: doc.y };
+  doc.y += TOC_ROWS * TOC_ROW_H + 6;
+  doc.moveTo(M, doc.y).lineTo(M + CW, doc.y).lineWidth(0.6).strokeColor(T.border).stroke();
+  return toc;
+}
+
+/** Mục lục 2 cột: "n. Tiêu đề" và số trang, vẽ sau khi biết trang của từng mục. */
+function drawToc(doc, toc, sections) {
+  doc.switchToPage(toc.page);
+  const colGap = 18;
+  const colW = (CW - colGap) / 2;
+  const rows = Math.ceil(sections.length / 2);
+  sections.forEach((sec, i) => {
+    const col = i < rows ? 0 : 1;
+    const row = i < rows ? i : i - rows;
+    if (row >= TOC_ROWS) return;
+    const x = M + col * (colW + colGap);
+    const y = toc.top + row * TOC_ROW_H;
+    doc.font(F).fontSize(7.5).fillColor(T.muted2).text(`${sec.number}. ${sec.title}`, x, y, { width: colW - 26, lineBreak: false, ellipsis: true });
+    doc.font(F).fontSize(7.5).fillColor(T.muted).text(String(sec.page), x + colW - 24, y, { width: 24, align: 'right', lineBreak: false });
+  });
+}
+
+// ── Kiểm tra trước khi phát hành (trang 3) ───────────────────────────
+function readinessPage(l, checks) {
+  const { doc } = l;
+  l.newPage();
+  l.eyebrow('ISSUE READINESS');
+  plainTitle(l, 'Kiểm tra trước khi phát hành');
+  intro(l, 'Các kiểm tra dưới đây theo quy tắc cố định, không do AI và không thay đổi dữ liệu nguồn. BLOCKER: chưa dùng báo cáo ra bên ngoài; WARNING: cần rà soát trước khi nâng trạng thái.', { after: 8 });
+  const w1 = CW * 0.29;
+  const w2 = CW * 0.13;
+  const w3 = CW - w1 - w2;
+  const pad = 6;
+  const header = () => {
+    const y = doc.y;
+    const h = 20;
+    doc.rect(M, y, CW, h).fill(T.th);
+    doc.lineWidth(0.6).strokeColor(T.border).rect(M, y, CW, h).stroke();
+    [[w1, 'Kiểm tra'], [w2, 'Trạng thái'], [w3, 'Chi tiết']].reduce((x, [w, label]) => {
+      doc.font(FB).fontSize(7.5).fillColor(T.h3).text(label, x + pad, y + 6, { width: w - 2 * pad, lineBreak: false });
+      return x + w;
+    }, M);
+    doc.moveTo(M + w1, y).lineTo(M + w1, y + h).stroke();
+    doc.moveTo(M + w1 + w2, y).lineTo(M + w1 + w2, y + h).stroke();
+    doc.y = y + h;
+  };
+  header();
+  for (const c of checks) {
+    doc.font(F).fontSize(7.5);
+    const h = Math.max(doc.heightOfString(c.label, { width: w1 - 2 * pad }), doc.heightOfString(c.detail, { width: w3 - 2 * pad }), 12) + 2 * pad + 2;
+    if (doc.y + h > CONTENT_BOTTOM) { l.newPage(); header(); }
+    const y = doc.y;
+    doc.lineWidth(0.6).strokeColor(T.border).rect(M, y, CW, h).stroke();
+    doc.moveTo(M + w1, y).lineTo(M + w1, y + h).stroke();
+    doc.moveTo(M + w1 + w2, y).lineTo(M + w1 + w2, y + h).stroke();
+    doc.font(F).fontSize(7.5).fillColor(T.ink).text(c.label, M + pad, y + pad + 1, { width: w1 - 2 * pad });
+    l.statusPill(c.level, M + w1 + pad, y + pad, LEVEL_LABEL[c.level]);
+    doc.font(F).fontSize(7.5).fillColor(T.ink).text(c.detail, M + w1 + w2 + pad, y + pad + 1, { width: w3 - 2 * pad });
+    doc.y = y + h;
+  }
+  doc.lineWidth(0.75);
+  doc.x = M;
+  doc.y += 14;
 }
 
 /** Không ngắt dòng giữa "Scope" và số, hay quanh dấu "+" (vd. "(Scope 1 + 2)" luôn đi liền). */
@@ -868,38 +1002,6 @@ function specialBlock(l, snapshot) {
   }
 }
 
-// ── Trang chuyển chương ──────────────────────────────────────────────
-function dividerPage(l, definition, { number, title, intro, items }) {
-  const { doc } = l;
-  doc.addPage();
-  const bandH = 405;
-  doc.rect(0, 0, PAGE_W, bandH).fill(C.olive);
-  doc.font(FB).fontSize(9).fillColor(C.onOlive).text('WeaveCarbon', M, 28, { lineBreak: false });
-  doc.font(F).fontSize(9).fillColor(C.onOlive).text(`${definition.code} · ${definition.title}`, M + 120, 28, { width: CW - 120, align: 'right', lineBreak: false, ellipsis: true });
-  doc.font(F).fontSize(12);
-  const introH = doc.heightOfString(intro, { width: 390 });
-  const introY = bandH - 42 - introH;
-  const titleY = introY - 12 - 40;
-  doc.font(FB).fontSize(72).fillColor(C.olivePale).text(number, M, titleY - 14 - 72, { lineBreak: false });
-  doc.font(FB).fontSize(33).fillColor('#FFFFFF').text(title, M, titleY, { width: CW, lineBreak: false, ellipsis: true });
-  doc.font(F).fontSize(12).fillColor(C.onOlive).text(intro, M, introY, { width: 390 });
-  [[0.6, C.green], [0.3, C.lime], [0.1, C.pale]].reduce((x, [share, color]) => {
-    doc.rect(x, bandH, PAGE_W * share, 6).fill(color);
-    return x + PAGE_W * share;
-  }, 0);
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Trong phần này', M, bandH + 36, { width: CW });
-  let y = doc.y + 6;
-  items.forEach((text, i) => {
-    doc.font(F).fontSize(10.5);
-    const h = doc.heightOfString(text, { width: CW - 26 });
-    if (y + h + 16 > CONTENT_BOTTOM) return;
-    doc.font(FB).fontSize(10.5).fillColor(C.olive).text(String(i + 1), M, y + 7, { lineBreak: false });
-    doc.font(F).fontSize(10.5).fillColor(C.body).text(text, M + 26, y + 7, { width: CW - 26 });
-    y += h + 15;
-    if (i < items.length - 1) l.rule(y);
-  });
-}
-
 // ── Hỏi & đáp ────────────────────────────────────────────────────────
 function qaBlock(l, definition, assessment) {
   const { doc } = l;
@@ -1112,51 +1214,65 @@ function referencesFor(definition, snapshot) {
   return fromSheet.length ? fromSheet : (definition.references || []);
 }
 
-function scopeGroups(definition) {
-  const never = (definition.never || []).map((n) => n.charAt(0).toLowerCase() + n.slice(1).replace(/\.$/, ''));
-  return [
-    ['Phạm vi', definition.scopeNotes || []],
-    ['Khung tham chiếu', definition.references || []],
-    ['Báo cáo này không', never.length ? [`${never.join('; ')}.`] : []]
-  ].filter(([, list]) => list.length);
+const REFERENCE_INFO = [
+  ['Regulation (EU) 2023/956', 'https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX%3A32023R0956'],
+  ['Implementing Regulation (EU) 2023/1773', 'https://eur-lex.europa.eu/eli/reg_impl/2023/1773/oj'],
+  ['GHG Protocol Corporate Standard', 'https://ghgprotocol.org/corporate-standard'],
+  ['GHG Protocol Scope 2 Guidance', 'https://ghgprotocol.org/scope-2-guidance'],
+  ['GHG Protocol Scope 3 Standard', 'https://ghgprotocol.org/corporate-value-chain-scope-3-standard'],
+  ['GHG Protocol Product Standard', 'https://ghgprotocol.org/product-standard'],
+  ['ISO 14064-1:2018', 'https://www.iso.org/standard/66453.html'],
+  ['ISO 14067:2018', 'https://www.iso.org/standard/71206.html']
+];
+
+/** Loại căn cứ (văn bản pháp lý / tiêu chuẩn / chuẩn mực / nguồn dữ liệu) và đường dẫn nếu biết chắc. */
+function referenceInfo(ref) {
+  const text = String(ref);
+  const kind = /Regulation|Nghị định|Thông tư|Quyết định|Hiệp định|Customs Code/i.test(text) ? 'Văn bản pháp lý'
+    : (/\bISO\b/.test(text) ? 'Tiêu chuẩn quốc tế'
+      : (/GHG Protocol|GLEC|TCFD|Incoterms/i.test(text) ? 'Chuẩn mực / hướng dẫn' : 'Nguồn dữ liệu / phương pháp'));
+  const hit = REFERENCE_INFO.find(([prefix]) => text.startsWith(prefix));
+  return { label: text, kind, url: hit ? hit[1] : null };
 }
 
-const SCOPE_LABEL_W = 104;
-
-/** Chiều cao phần phạm vi (cùng phép đo với scopeBlock) để giữ phạm vi + phiên bản trên cùng một trang. */
-function scopeHeight(doc, definition) {
-  const textW = CW - SCOPE_LABEL_W - 10;
-  let h = 46;
-  for (const [, list] of scopeGroups(definition)) {
-    for (const text of list) {
-      doc.font(F).fontSize(9);
-      h += doc.heightOfString(text, { width: textW }) + 5;
-    }
-    h += 3;
-  }
-  return h + 8;
+/** Dòng "Phương pháp" lấy từ sheet PP (bỏ khung tham chiếu và phạm vi đã in ở mục khác). */
+function methodRows(snapshot) {
+  const pp = (snapshot.sheets || []).find((sh) => sh.key === 'PP');
+  return pp ? pp.rows.filter((r) => r.item && !['Khung tham chiếu', 'Phạm vi & giới hạn'].includes(r.item)).map((r) => [r.item, r.value]) : [];
 }
 
-function scopeBlock(l, definition) {
+/** Dải A: đối tượng & phạm vi, căn cứ & khung tham chiếu, phương pháp. */
+function scopeBlock(l, definition, snapshot) {
   const { doc } = l;
+  const sm = snapshot.meta;
   l.sectionTitle('Đối tượng, mục tiêu và phạm vi');
-  l.h2('Phạm vi & phương pháp');
-  const groups = scopeGroups(definition);
-  const labelW = SCOPE_LABEL_W;
-  const textW = CW - labelW - 10;
-  for (const [label, list] of groups) {
-    list.forEach((text, i) => {
-      doc.font(F).fontSize(9);
-      const h = doc.heightOfString(text, { width: textW });
-      l.ensure(h + 6);
-      const y = doc.y;
-      if (i === 0) doc.font(FB).fontSize(9).fillColor(C.body).text(label, M, y, { width: labelW });
-      doc.font(F).fontSize(9).fillColor(label === 'Báo cáo này không' ? C.text2 : C.body).text(text, M + labelW + 10, y, { width: textW });
-      doc.y = y + h + 5;
-    });
-    doc.y += 3;
+  intro(l, `Báo cáo dựng từ snapshot dữ liệu của WeaveCarbon cho đúng đối tượng và kỳ dưới đây; dữ liệu ngoài phạm vi không bị xoá mà chỉ không đưa vào báo cáo này.`, { after: 4 });
+  l.factTable([
+    ['Doanh nghiệp', sm.companyName], ['Đối tượng / phạm vi', sm.subjectLabel], ['Kỳ báo cáo', sm.periodLabel],
+    ['Kỳ so sánh', sm.previousPeriodLabel], ['Mục tiêu', definition.purpose], ['Người đọc', definition.audience]
+  ].filter(([, v]) => v));
+  const notes = definition.scopeNotes || [];
+  if (notes.length) {
+    l.h2('Phạm vi & phương pháp', { size: 9.5 });
+    for (const n of notes) l.bullet(n, { size: 8.5 });
   }
-  doc.y += 8;
+  const never = (definition.never || []).map((n) => n.charAt(0).toLowerCase() + n.slice(1).replace(/\.$/, ''));
+  if (never.length) {
+    l.h2('Báo cáo này không', { size: 9.5 });
+    l.para(`${never.join('; ')}.`, { size: 8.5, color: C.text2 });
+  }
+
+  l.sectionTitle('Căn cứ & khung tham chiếu');
+  intro(l, 'Các khung dưới đây quyết định cấu trúc và cách tính của báo cáo. Đường dẫn đầy đủ nằm ở phần D.', { after: 4 });
+  const refs = (definition.references || []).map(referenceInfo);
+  if (refs.length) l.factTable(refs.map((r) => [r.label, r.kind]), { labelShare: 0.55 });
+  else intro(l, 'Theo khung tham chiếu ghi trong file Excel đi kèm.');
+
+  l.sectionTitle('Phương pháp');
+  intro(l, 'Nguyên tắc chung: dữ liệu hoạt động × hệ số phát thải, quy đổi sang CO₂e theo hệ số GWP đã khoá trong snapshot. Mọi phép tính do hệ thống WeaveCarbon thực hiện; AI chỉ diễn giải.', { after: 4 });
+  const rows = methodRows(snapshot);
+  if (rows.length) l.factTable(rows.slice(0, 14));
+  doc.x = M;
 }
 
 function versionLayout(doc, definition, meta) {
@@ -1183,10 +1299,61 @@ function versionLayout(doc, definition, meta) {
   return { items, cols, gap, colW, starts, rowsH, boxH, height: boxH + 34 };
 }
 
+/** Dải C: kết luận ngắn từ nhận định đầu của AI + trạng thái kiểm tra (do hệ thống tính). */
+function conclusionBlock(l, assessment, checks) {
+  const counts = countChecks(checks);
+  l.sectionTitle('Kết luận');
+  const headline = (assessment.summary || [])[0];
+  if (headline && headline.statement) l.para(headline.statement, { size: 9.5, bold: true, after: 6 });
+  const next = counts.blocker
+    ? `Còn ${counts.blocker} mục chặn trong bảng kiểm tra trước khi phát hành: chưa dùng báo cáo ra bên ngoài cho tới khi xử lý xong.`
+    : (counts.warning
+      ? `Không có mục chặn; ${counts.warning} mục cần rà soát. Báo cáo có thể chuyển sang người duyệt kèm các ghi chú này.`
+      : 'Không có mục chặn hay mục cần rà soát. Báo cáo có thể chuyển sang người duyệt.');
+  l.para(`${next} ${BANNER}.`, { size: 9, color: C.text2 });
+}
+
+/** Dải D: "AUTHORITATIVE BASIS · Nguồn pháp lý / tiêu chuẩn" và hai thẻ ký như mẫu. */
+function referencesAnnex(l, definition, meta) {
+  const { doc } = l;
+  const refs = (definition.references || []).map(referenceInfo);
+  l.ensure(120);
+  doc.y += 10;
+  l.eyebrow('AUTHORITATIVE BASIS');
+  plainTitle(l, 'Nguồn pháp lý / tiêu chuẩn');
+  intro(l, 'Các nguồn dưới đây xác định cấu trúc và khả năng áp dụng của báo cáo. Dữ liệu doanh nghiệp bên trong vẫn phải được rà soát theo kỳ và phạm vi thực tế.', { after: 6 });
+  for (const r of refs) {
+    doc.font(FB).fontSize(8);
+    const h = 12 + 10 + (r.url ? 9 : 0) + 6;
+    l.ensure(h);
+    const y = doc.y;
+    doc.font(FB).fontSize(8).fillColor(T.ink).text(r.label, M, y, { width: CW, lineBreak: false, ellipsis: true });
+    doc.font(F).fontSize(7.2).fillColor(T.muted2).text(r.kind, M, y + 11, { width: CW, lineBreak: false });
+    if (r.url) doc.font(F).fontSize(5.8).fillColor('#7b8577').text(r.url, M, y + 21, { width: CW, lineBreak: false, ellipsis: true });
+    doc.moveTo(M, y + h - 3).lineTo(M + CW, y + h - 3).lineWidth(0.5).strokeColor('#edf2e8').stroke();
+    doc.y = y + h;
+  }
+  doc.y += 8;
+  l.ensure(46);
+  const y = doc.y;
+  const gap = 7;
+  const w = (CW - gap) / 2;
+  [['TRẠNG THÁI HỆ THỐNG', meta.reviewedBy ? `Đã duyệt: ${meta.reviewedBy}` : 'Chờ người duyệt · AI chưa xác minh độc lập'],
+    ['YÊU CẦU TIẾP THEO', 'Người duyệt rà soát trước khi dùng ra bên ngoài; xác minh độc lập khi áp dụng']].forEach(([label, value], i) => {
+    const x = M + i * (w + gap);
+    doc.roundedRect(x, y, w, 38, 6).fillAndStroke(T.card, T.border);
+    doc.font(F).fontSize(5.9).fillColor(T.muted).text(label, x + 8, y + 8, { lineBreak: false });
+    doc.font(FB).fontSize(7.2).fillColor(T.ink).text(value, x + 8, y + 18, { width: w - 16, height: 18, ellipsis: true });
+  });
+  doc.lineWidth(0.75);
+  doc.x = M;
+  doc.y = y + 46;
+}
+
 function versionBlock(l, definition, meta) {
   const { doc } = l;
   const { items, cols, gap, colW, starts, rowsH, boxH } = versionLayout(doc, definition, meta);
-  l.ensure(boxH + 90);
+  l.ensure(boxH + 50);
   l.sectionTitle('Thông tin phiên bản');
   const y = doc.y;
   doc.roundedRect(M, y, CW, boxH, 6).fill(C.card);
@@ -1271,8 +1438,9 @@ function renderPdf(definition, snapshot, assessment, meta) {
       const checks = issueChecks({ snapshot, assessment, status: meta.status || 'completed', removedAnswers: meta.removedAnswers || 0 });
       cover(l, definition, snapshot, meta);
       const scoped = { ...definition, references: referencesFor(definition, snapshot) };
+      const toc = overviewPage(l, definition, snapshot, assessment, meta, checks);
+      readinessPage(l, checks);
 
-      l.newPage();
       l.partBand('A', 'Phạm vi, căn cứ & phương pháp', 'Xác định đúng đối tượng, khung tham chiếu và cách tính trước khi đọc kết quả.');
       scopeBlock(l, scoped, snapshot);
 
@@ -1284,9 +1452,13 @@ function renderPdf(definition, snapshot, assessment, meta) {
       l.partBand('C', 'Đề xuất, chất lượng dữ liệu & kết luận', 'Chuyển kết quả thành việc cần làm và nêu rõ giới hạn trước khi dùng báo cáo.');
       recommendationsBlock(l, assessment);
       qualityBlock(l, snapshot, assessment);
+      conclusionBlock(l, assessment, checks);
 
-      l.partBand('D', 'Phụ lục & truy vết', 'Giữ đường dẫn từ kết quả về số liệu, hệ số, chứng từ và căn cứ áp dụng.');
+      // Giữ đủ chỗ cho cả mục "Thông tin phiên bản" ngay dưới dải để dải D không đứng một mình cuối trang.
+      l.partBand('D', 'Phụ lục & truy vết', 'Giữ đường dẫn từ kết quả về số liệu, hệ số, chứng từ và căn cứ áp dụng.', { reserve: versionLayout(doc, definition, meta).boxH + 60 });
       versionBlock(l, definition, meta);
+      referencesAnnex(l, scoped, meta);
+      drawToc(doc, toc, l.sections);
       footers(doc, definition, snapshot);
       doc.end();
     } catch (error) {
