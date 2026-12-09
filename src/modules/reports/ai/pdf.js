@@ -391,125 +391,142 @@ class Layout {
   }
 }
 
-// ── Bìa ──────────────────────────────────────────────────────────────
-function cover(l, definition, snapshot, meta, checks) { // eslint-disable-line no-unused-vars
+// ── Bìa (mẫu WC-STEEL) ───────────────────────────────────────────────
+const COVER_INSET = 28; // 10 mm
+const pxs = (px) => px * PX;
+
+/** "20:46:06 9/12/2026" như mẫu, giờ Việt Nam. */
+function fmtStamp(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const time = d.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+  return `${time} ${fmtDate(value)}`;
+}
+
+function kpiTiles(snapshot) {
+  const tiles = (snapshot.kpis || []).slice(0, 4).map((k) => ({ label: k.label, value: fmt(k.value, k.digits), unit: k.unit || '' }));
+  const q = snapshot.quality || {};
+  const extra = [
+    ['Số liệu có chứng từ', q.evidencePct], ['Đã xác nhận / đã duyệt', q.verifiedPct], ['Dữ liệu mức L3 trở lên', q.l3PlusPct]
+  ].filter(([, v]) => v !== null && v !== undefined).map(([label, v]) => ({ label, value: `${fmt(v, 1)}%`, unit: '' }));
+  return [...tiles, ...extra].slice(0, 4);
+}
+
+function cover(l, definition, snapshot, meta) {
   const { doc } = l;
   const sm = snapshot.meta;
   doc.addPage();
-  l.logo(M, 26, 22.5);
-  doc.font(FB).fontSize(15).fillColor(C.green).text('WeaveCarbon', M + 30, 29.5, { lineBreak: false });
-  doc.font(FB).fontSize(9.75).fillColor(C.text2).text(sm.companyName || '', M + 190, 26, { width: CW - 190, align: 'right', lineBreak: false, ellipsis: true });
-  if (sm.isSample) doc.font(F).fontSize(9).fillColor(C.muted).text('DEMO · dữ liệu mẫu, không phải số liệu thật', M + 190, 40, { width: CW - 190, align: 'right', lineBreak: false });
+  const cx = COVER_INSET;
+  const cy = COVER_INSET;
+  const cw = PAGE_W - 2 * COVER_INSET;
+  const ch = PAGE_H - 2 * COVER_INSET - 14;
 
-  const [k0, k1, k2] = snapshot.kpis;
-  const bandTop = 70;
-  const pad = 42;
-  doc.font(FB).fontSize(34);
-  const titleH = doc.heightOfString(definition.title, { width: CW - 4, lineGap: 1 });
-  doc.font(F).fontSize(17);
-  const periodText = [sm.periodLabel, sm.subjectLabel].filter(Boolean).join(' · ');
-  const periodH = doc.heightOfString(periodText, { width: CW });
-  const bandH = pad + 20 + 12 + titleH + 8 + periodH + 30 + 26 + 14 + 50 + 10 + 16 + 36;
-  doc.rect(0, bandTop, PAGE_W, bandH).fill(C.green);
+  // Nền gradient 145° + hình tròn trang trí góc phải trên, cắt trong khung bìa.
+  const grad = doc.linearGradient(cx, cy, cx + cw, cy + ch);
+  grad.stop(0, '#f8faf5').stop(0.58, '#eef4e9').stop(1, '#e4eee0');
+  doc.rect(cx, cy, cw, ch).fill(grad);
+  doc.save();
+  doc.rect(cx, cy, cw, ch).clip();
+  doc.circle(cx + cw - pxs(50), cy + pxs(70), pxs(180)).fillOpacity(0.08).fill(T.brand);
+  doc.restore();
+  doc.fillOpacity(1);
 
-  let y = bandTop + pad;
-  const chipText = `${definition.code} · BÁO CÁO AI`;
-  doc.font(FB).fontSize(9);
-  const chipW = doc.widthOfString(chipText, { characterSpacing: 0.9 }) + 20;
-  doc.save().lineWidth(0.75).strokeOpacity(0.55).roundedRect(M, y, chipW, 20, 10).stroke('#FFFFFF').restore();
-  doc.font(FB).fontSize(9).fillColor('#FFFFFF').text(chipText, M + 10, y + 5.5, { characterSpacing: 0.9, lineBreak: false });
-  y += 32;
-  doc.font(FB).fontSize(34).fillColor('#FFFFFF').text(definition.title, M, y, { width: CW - 4, lineGap: 1 });
-  y += titleH + 8;
-  doc.font(F).fontSize(17).fillColor(C.onGreen).text(periodText, M, y, { width: CW });
-  y += periodH + 30;
-  doc.save().lineWidth(0.75).strokeOpacity(0.3).moveTo(M, y).lineTo(M + CW, y).stroke('#FFFFFF').restore();
-  y += 26;
+  const x = cx + pxs(48);
+  const w = cw - 2 * pxs(48);
+  let y = cy + pxs(64);
+  doc.roundedRect(x, y, pxs(112), pxs(6), pxs(3)).fill(T.brand);
+  y += pxs(6) + pxs(28);
 
-  if (k0) {
-    const rightW = 190;
-    const leftW = CW - rightW - 20;
-    doc.font(F).fontSize(10.5).fillColor(C.onGreen).text(k0.label, M, y, { width: leftW, lineBreak: false, ellipsis: true });
-    const valueText = fmt(k0.value, k0.digits);
-    doc.font(FB).fontSize(46);
-    const vw = doc.widthOfString(valueText);
-    doc.fillColor('#FFFFFF').text(valueText, M, y + 14, { lineBreak: false });
-    doc.font(FB).fontSize(16).fillColor('#FFFFFF').text(k0.unit || '', M + vw + 8, y + 38, { width: leftW - vw - 8, lineBreak: false, ellipsis: true });
-    const ch = changeText(k0);
-    const changeLine = ch ? `${ch} so với ${sm.previousPeriodLabel || 'kỳ trước'}` : (STATUS[k0.status] || STATUS.missing).label;
-    doc.font(F).fontSize(11).fillColor('#FFFFFF').text(changeLine, M, y + 72, { width: leftW, lineBreak: false, ellipsis: true });
-    [k1, k2].filter(Boolean).forEach((k, i) => {
-      const x = M + leftW + 20 + i * (rightW / 2);
-      const w = rightW / 2 - 8;
-      doc.font(F).fontSize(9).fillColor(C.onGreen).text(k.label, x, y + 14, { width: w, height: 24, ellipsis: true });
-      doc.font(FB).fontSize(19).fillColor('#FFFFFF').text(fmt(k.value, k.digits), x, y + 40, { width: w, lineBreak: false, ellipsis: true });
-      doc.font(F).fontSize(9).fillColor(C.onGreen).text(k.unit || '', x, y + 64, { width: w, lineBreak: false, ellipsis: true });
-    });
-  }
-  const bandBottom = bandTop + bandH;
-  [[0.6, C.olive], [0.3, C.lime], [0.1, C.pale]].reduce((x, [share, color]) => {
-    doc.rect(x, bandBottom, PAGE_W * share, 6).fill(color);
-    return x + PAGE_W * share;
-  }, 0);
+  // Logo dự án + wordmark + dòng phụ.
+  const logoSize = 26;
+  l.logo(x - 1.5, y - 2, logoSize);
+  doc.font(FB).fontSize(pxs(31)).fillColor(T.brand).text('WeaveCarbon', x + logoSize + 4, y, { lineBreak: false });
+  y += pxs(31) + 5;
+  doc.font(F).fontSize(pxs(10)).fillColor(T.kicker).text('INDUSTRIAL CARBON & CLIMATE DATA INFRASTRUCTURE', x, y, { lineBreak: false, characterSpacing: 0.9 });
+  y += pxs(10) + pxs(40) - 4;
 
-  // Hai cột: mục lục (điền số trang sau khi dựng xong) và thông tin báo cáo.
-  y = bandBottom + 32;
-  // Cột mục lục vừa đủ cho tiêu đề dài nhất (~160pt) + số trang; cột thông tin rộng hơn để tên file nằm 1 dòng.
-  const colW = 205;
-  const colGap = 28;
-  const ix = M + colW + colGap;
-  const infoW = CW - colW - colGap;
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Báo cáo này gồm', M, y, { width: colW });
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Thông tin báo cáo', ix, y, { width: infoW });
-  const tocTop = y + 24;
-  const info = [
-    ['Doanh nghiệp', sm.companyName || '—'],
-    ['Phạm vi', sm.subjectLabel || '—'],
-    ['Kỳ báo cáo', sm.periodLabel || '—'],
-    ['Ngày tạo', fmtDate(meta.createdAt)],
-    ['File đi kèm', `${[definition.code, asciiSlug(sm.periodLabel), sm.isSample ? 'DEMO' : null].filter(Boolean).join('_')}.xlsx`]
+  // Viên trạng thái.
+  const pill = sm.isSample ? 'DỮ LIỆU MẪU — KHÔNG DÙNG ĐỂ NỘP' : 'AI — CHƯA XÁC MINH ĐỘC LẬP';
+  doc.font(FB).fontSize(pxs(11));
+  const pillW = doc.widthOfString(pill) + 2 * pxs(12);
+  doc.roundedRect(x, y, pillW, pxs(11) + 2 * pxs(7), (pxs(11) + 2 * pxs(7)) / 2).fill(T.pillBg);
+  doc.fillColor(T.pillText).text(pill, x + pxs(12), y + pxs(7) + 0.5, { lineBreak: false });
+  y += pxs(11) + 2 * pxs(7) + pxs(22);
+
+  // Tiêu đề + phụ đề.
+  const titleW = Math.min(w, pxs(650));
+  doc.font(F).fontSize(pxs(39));
+  doc.fillColor(T.ink).text(definition.title, x, y, { width: titleW, lineGap: -2 });
+  y = doc.y + pxs(10);
+  const subtitle = [sm.periodLabel, sm.subjectLabel, sm.companyName].filter(Boolean).join(' · ');
+  doc.font(F).fontSize(pxs(16)).fillColor('#5c6b54').text(subtitle, x, y, { width: w });
+  y = doc.y + pxs(28);
+  doc.moveTo(x, y).lineTo(x + w, y).lineWidth(0.6).strokeColor(T.coverRule).stroke();
+  y += pxs(24);
+
+  // Thẻ thông tin 2 cột.
+  const gap = pxs(10);
+  const colW = (w - gap) / 2;
+  const reviewed = meta.reviewedBy ? `Đã duyệt: ${meta.reviewedBy}` : 'Chờ người duyệt';
+  const cards = [
+    ['MÃ BÁO CÁO', reportNumber(definition, snapshot)], ['KỲ BÁO CÁO', sm.periodLabel || '—'],
+    ['NHÓM BÁO CÁO', definition.group || '—'], ['DOANH NGHIỆP', sm.companyName || '—'],
+    ['TRẠNG THÁI PHÁT HÀNH', reviewed], ['THỜI ĐIỂM TẠO', fmtStamp(meta.createdAt)]
   ];
-  let iy = tocTop;
-  const valueX = ix + 72;
-  const valueW = infoW - 72;
-  for (const [k, v] of info) {
-    doc.font(F).fontSize(9.75).fillColor(C.muted).text(k, ix, iy, { width: 70, lineBreak: false });
-    if (k === 'File đi kèm') {
-      // Tên file giữ trên 1 dòng: thu nhỏ chữ tới 8pt; vẫn dài thì ngắt ở dấu "_" chứ không ở "-" hay ".".
-      let size = 9.75;
-      while (size > 8 && doc.fontSize(size).widthOfString(v) > valueW) size -= 0.25;
-      const lines = doc.fontSize(size).widthOfString(v) <= valueW ? [v] : v.split(/(?<=_)/).reduce((acc, part) => {
-        const last = acc.length - 1;
-        if (last >= 0 && doc.widthOfString(acc[last] + part) <= valueW) acc[last] += part;
-        else acc.push(part);
-        return acc;
-      }, []);
-      lines.forEach((line, n) => doc.fillColor(C.body).text(line, valueX, iy + n * (size + 3), { lineBreak: false }));
-      iy += lines.length * (size + 3) + 4.5;
-      continue;
-    }
-    doc.font(F).fontSize(9.75);
-    const h = doc.heightOfString(v, { width: valueW });
-    doc.fillColor(C.body).text(v, valueX, iy, { width: valueW });
-    iy += h + 7;
+  const padX = pxs(12);
+  const padY = pxs(11);
+  for (let i = 0; i < cards.length; i += 2) {
+    const pair = cards.slice(i, i + 2);
+    const h = Math.max(...pair.map(([, v]) => doc.font(FB).fontSize(pxs(12) + 0.5).heightOfString(v, { width: colW - 2 * padX }))) + pxs(9) + 4 + 2 * padY;
+    pair.forEach(([label, value], k) => {
+      const bx = x + k * (colW + gap);
+      doc.roundedRect(bx, y, colW, h, pxs(10)).fillOpacity(0.88).fill('#FFFFFF');
+      doc.fillOpacity(1);
+      doc.roundedRect(bx, y, colW, h, pxs(10)).lineWidth(0.6).stroke(T.border);
+      doc.font(F).fontSize(pxs(9)).fillColor(T.muted).text(label, bx + padX, y + padY, { lineBreak: false });
+      doc.font(FB).fontSize(pxs(12) + 0.5).fillColor(T.ink).text(value, bx + padX, y + padY + pxs(9) + 4, { width: colW - 2 * padX });
+    });
+    y += h + gap;
   }
-  const tocBottom = tocTop + 4 * 29;
-  y = Math.max(iy, tocBottom) + 18;
 
-  doc.font(FB).fontSize(10).fillColor(C.body).text('Báo cáo này để làm gì', M, y, { width: CW });
-  doc.font(F).fontSize(10).fillColor(C.text2).text(definition.purpose, M, doc.y + 3, { width: CW });
-  if (definition.audience) doc.font(F).fontSize(9.75).fillColor(C.muted).text(`Người đọc: ${definition.audience}`, M, doc.y + 3, { width: CW });
-  y = doc.y + 18;
+  // 4 ô số chính.
+  const tiles = kpiTiles(snapshot);
+  if (tiles.length) {
+    y += pxs(4);
+    const tg = pxs(9);
+    const tw = (w - tg * 3) / 4;
+    const pad = pxs(13);
+    const labelH = Math.max(...tiles.map((t) => doc.font(F).fontSize(pxs(9)).heightOfString(t.label.toUpperCase(), { width: tw - 2 * pad })));
+    const th = 2 * pad + labelH + 4 + pxs(22) + 4 + pxs(9);
+    tiles.forEach((t, i) => {
+      const bx = x + i * (tw + tg);
+      doc.roundedRect(bx, y, tw, th, pxs(10)).fillAndStroke('#FFFFFF', T.border);
+      doc.font(F).fontSize(pxs(9)).fillColor(T.muted).text(t.label.toUpperCase(), bx + pad, y + pad, { width: tw - 2 * pad });
+      doc.font(FB).fontSize(pxs(22)).fillColor(T.ink).text(t.value, bx + pad, y + pad + labelH + 4, { width: tw - 2 * pad, lineBreak: false, ellipsis: true });
+      if (t.unit) doc.font(F).fontSize(pxs(9)).fillColor(T.muted).text(t.unit, bx + pad, y + pad + labelH + 4 + pxs(22) + 3, { width: tw - 2 * pad, lineBreak: false, ellipsis: true });
+    });
+    y += th;
+  }
 
-  const noteText = 'Số liệu do hệ thống WeaveCarbon tính từ dữ liệu của doanh nghiệp; AI chỉ diễn giải. Không phải chứng nhận hay kết quả thẩm tra. Mọi con số trong báo cáo đều tra được trong file XLSX cùng tên.';
-  doc.font(F).fontSize(9.75);
-  const noteH = doc.heightOfString(noteText, { width: CW - 44 }) + 15;
-  doc.roundedRect(M, y, CW, noteH + 26, 6).fill(C.note);
-  doc.circle(M + 21, y + 21, 6.5).lineWidth(1.4).stroke(C.green);
-  doc.font(FB).fontSize(8).fillColor(C.green).text('i', M + 19.5, y + 16.5, { lineBreak: false });
-  doc.font(FB).fontSize(10).fillColor(C.body).text(BANNER, M + 36, y + 13, { width: CW - 50 });
-  doc.font(F).fontSize(9.75).fillColor(C.text2).text(noteText, M + 36, y + 28, { width: CW - 50 });
-  return { tocTop, tocX: M, tocW: colW };
+  // "Mục đích tài liệu": viền trái xanh, nền trắng mờ.
+  y += pxs(30);
+  const noteW = Math.min(w, pxs(690));
+  const body = [definition.purpose, definition.audience ? `Người đọc: ${definition.audience}` : null,
+    `${BANNER}. Số liệu do hệ thống WeaveCarbon tính từ dữ liệu của doanh nghiệp; AI chỉ diễn giải và không tự tạo hay sửa số liệu, hệ số, kết quả tính. Mọi con số tra được trong file Excel cùng tên.`]
+    .filter(Boolean).join('\n');
+  doc.font(F).fontSize(pxs(12.5));
+  const bodyH = doc.heightOfString(body, { width: noteW - 2 * pxs(17) - 3 });
+  const noteH = pxs(15) * 2 + pxs(12) + 4 + bodyH;
+  const maxY = cy + ch - pxs(20);
+  if (y + noteH > maxY) y = Math.max(y - (y + noteH - maxY), y - pxs(30) + 6);
+  doc.rect(x, y, noteW, noteH).fillOpacity(0.72).fill('#FFFFFF');
+  doc.fillOpacity(1);
+  doc.rect(x, y, 2.6, noteH).fill(T.brand);
+  doc.font(FB).fontSize(pxs(12) + 0.5).fillColor(T.ink).text('Mục đích tài liệu', x + pxs(17), y + pxs(15), { lineBreak: false });
+  doc.font(F).fontSize(pxs(12.5)).fillColor(T.para).text(body, x + pxs(17), y + pxs(15) + pxs(12) + 6, { width: noteW - 2 * pxs(17) - 3 });
+  doc.x = M;
+  return null;
 }
 
 function drawToc(doc, toc, entries) {
@@ -1252,7 +1269,7 @@ function renderPdf(definition, snapshot, assessment, meta) {
     try {
       const l = new Layout(doc, snapshot);
       const checks = issueChecks({ snapshot, assessment, status: meta.status || 'completed', removedAnswers: meta.removedAnswers || 0 });
-      const toc = cover(l, definition, snapshot, meta, checks);
+      cover(l, definition, snapshot, meta);
       const scoped = { ...definition, references: referencesFor(definition, snapshot) };
 
       l.newPage();
@@ -1270,8 +1287,6 @@ function renderPdf(definition, snapshot, assessment, meta) {
 
       l.partBand('D', 'Phụ lục & truy vết', 'Giữ đường dẫn từ kết quả về số liệu, hệ số, chứng từ và căn cứ áp dụng.');
       versionBlock(l, definition, meta);
-      doc.switchToPage(0);
-      drawToc(doc, toc, l.sections.slice(0, 4).map((sec) => [sec.title, sec.page]));
       footers(doc, definition, snapshot);
       doc.end();
     } catch (error) {

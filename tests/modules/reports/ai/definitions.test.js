@@ -90,4 +90,17 @@ describe('publicDefinitions', () => {
     expect(byCode['BC-04'].params.find((p) => p.type === 'product').emptyLabel).toBe('Sản phẩm phát thải cao nhất');
     expect(byCode['BC-10'].params.find((p) => p.type === 'product').emptyLabel).toBe('Gói bằng chứng hoàn tất gần nhất');
   });
+
+  test('mỗi báo cáo thuộc đúng một nhóm nghiệp vụ (in trên bìa PDF, trùng nhóm ở FE)', () => {
+    const GROUPS = {
+      'BC-01': 'Định kỳ', 'BC-07': 'Định kỳ',
+      'BC-02': 'Kiểm kê KNK', 'BC-03': 'Kiểm kê KNK', 'BC-06': 'Kiểm kê KNK',
+      'BC-04': 'Sản phẩm & lô hàng', 'BC-05': 'Sản phẩm & lô hàng', 'BC-13': 'Sản phẩm & lô hàng',
+      'BC-08': 'Thị trường & CBAM', 'BC-14': 'Thị trường & CBAM',
+      'BC-11': 'Chuỗi cung ứng', 'BC-12': 'Chuỗi cung ứng',
+      'BC-09': 'Đo lường & dữ liệu', 'BC-10': 'Đo lường & dữ liệu', 'BC-15': 'Đo lường & dữ liệu'
+    };
+    for (const [code, group] of Object.entries(GROUPS)) expect(getDefinition(code).group).toBe(group);
+  });
 });
+

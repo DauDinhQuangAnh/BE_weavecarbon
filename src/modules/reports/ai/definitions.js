@@ -19,6 +19,7 @@ const COMMON_NEVER = [
 const DEFINITIONS = [
   {
     code: 'BC-01',
+    group: 'Định kỳ',
     title: 'Báo cáo carbon định kỳ',
     shortTitle: 'Carbon định kỳ',
     purpose: 'Kỳ này phát thải bao nhiêu, do đâu, có gì bất thường và nên làm gì.',
@@ -46,6 +47,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-02',
+    group: 'Kiểm kê KNK',
     title: 'Kiểm kê khí nhà kính cấp cơ sở (Mẫu 06)',
     shortTitle: 'Mẫu 06 cấp cơ sở',
     purpose: 'Hồ sơ kiểm kê KNK cấp cơ sở theo Mẫu 06 đã sẵn sàng để nộp/thẩm tra đến đâu.',
@@ -73,6 +75,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-03',
+    group: 'Kiểm kê KNK',
     wave: 2,
     title: 'Kiểm kê khí nhà kính cấp doanh nghiệp',
     shortTitle: 'Kiểm kê KNK doanh nghiệp',
@@ -103,6 +106,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-04',
+    group: 'Sản phẩm & lô hàng',
     title: 'Dấu chân carbon sản phẩm (PCF)',
     shortTitle: 'PCF sản phẩm',
     purpose: 'Mỗi sản phẩm phát thải bao nhiêu, phần nào gây ra và con số tin được đến đâu.',
@@ -134,6 +138,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-05',
+    group: 'Sản phẩm & lô hàng',
     wave: 2,
     title: 'Carbon theo lô hàng',
     shortTitle: 'Carbon lô hàng',
@@ -164,6 +169,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-06',
+    group: 'Kiểm kê KNK',
     wave: 3,
     title: 'Hạn ngạch & MRV',
     shortTitle: 'Hạn ngạch',
@@ -189,6 +195,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-07',
+    group: 'Định kỳ',
     wave: 3,
     title: 'Lộ trình giảm phát thải',
     shortTitle: 'Giảm phát thải',
@@ -214,6 +221,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-08',
+    group: 'Thị trường & CBAM',
     wave: 3,
     title: 'CBAM (chỉ hàng thuộc Phụ lục I)',
     shortTitle: 'CBAM',
@@ -243,6 +251,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-09',
+    group: 'Đo lường & dữ liệu',
     title: 'Chất lượng dữ liệu & khoảng trống',
     shortTitle: 'Chất lượng dữ liệu',
     purpose: 'Dữ liệu đang thiếu ở đâu, chất lượng thế nào, ai cần bổ sung gì và trước hạn nào.',
@@ -269,6 +278,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-10',
+    group: 'Đo lường & dữ liệu',
     wave: 2,
     title: 'Gói bằng chứng (cho buyer / bên xác minh)',
     shortTitle: 'Gói bằng chứng',
@@ -298,6 +308,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-11',
+    group: 'Chuỗi cung ứng',
     wave: 4,
     title: 'Nhà cung cấp & mức độ trọng yếu',
     shortTitle: 'Nhà cung cấp',
@@ -325,6 +336,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-12',
+    group: 'Chuỗi cung ứng',
     wave: 4,
     title: 'Rủi ro khí hậu',
     shortTitle: 'Rủi ro khí hậu',
@@ -351,6 +363,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-13',
+    group: 'Sản phẩm & lô hàng',
     wave: 3,
     title: 'Bộ hồ sơ lô hàng xuất khẩu',
     shortTitle: 'Hồ sơ lô hàng',
@@ -375,6 +388,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-14',
+    group: 'Thị trường & CBAM',
     wave: 3,
     title: 'Tuân thủ sản phẩm theo thị trường',
     shortTitle: 'Tuân thủ thị trường',
@@ -403,6 +417,7 @@ const DEFINITIONS = [
   },
   {
     code: 'BC-15',
+    group: 'Đo lường & dữ liệu',
     wave: 4,
     title: 'Vận hành WeaveNode & đo lường',
     shortTitle: 'WeaveNode',

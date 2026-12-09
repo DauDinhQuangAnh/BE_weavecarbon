@@ -59,3 +59,30 @@ describe('PDF theo mẫu WC-STEEL — khung trang', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 });
+
+describe('PDF theo mẫu WC-STEEL — trang bìa', () => {
+  test('logo + wordmark, viên trạng thái, tiêu đề, thẻ thông tin, 4 ô KPI, mục đích tài liệu', async () => {
+    const { pageTexts, definition, snapshot } = await render('BC-03');
+    const cover = pageTexts[0];
+    for (const label of ['WeaveCarbon', 'INDUSTRIAL CARBON & CLIMATE DATA INFRASTRUCTURE', 'DỮ LIỆU MẪU — KHÔNG DÙNG ĐỂ NỘP', definition.title,
+      'MÃ BÁO CÁO', 'WC-BC-03-NAM-2025-DEMO', 'KỲ BÁO CÁO', 'Năm 2025', 'NHÓM BÁO CÁO', 'Kiểm kê KNK', 'DOANH NGHIỆP', snapshot.meta.companyName,
+      'TRẠNG THÁI PHÁT HÀNH', 'Chờ người duyệt', 'THỜI ĐIỂM TẠO', 'Mục đích tài liệu', definition.purpose, BANNER]) {
+      expect(cover).toContain(label);
+    }
+    for (const k of snapshot.kpis.slice(0, 4)) expect(cover).toContain(k.label.toUpperCase());
+  });
+
+  test('dữ liệu thật: viên "AI — CHƯA XÁC MINH ĐỘC LẬP"; đã duyệt thì ghi tên người duyệt', async () => {
+    const { pageTexts } = await render('BC-03', { isSample: false, meta: { reviewedBy: 'Nguyễn Văn A', reviewedAt: '2026-12-05T08:00:00.000Z' } });
+    expect(pageTexts[0]).toContain('AI — CHƯA XÁC MINH ĐỘC LẬP');
+    expect(pageTexts[0]).not.toContain('DỮ LIỆU MẪU');
+    expect(pageTexts[0]).toContain('Đã duyệt: Nguyễn Văn A');
+  });
+
+  test('tiêu đề và tên công ty rất dài vẫn nằm trong khung bìa, không đẩy nội dung sang trang 2', async () => {
+    const longName = `Công ty Trách nhiệm Hữu hạn Một thành viên Dệt May Xuất khẩu Miền Nam Việt Nam ${'Chi nhánh '.repeat(4)}`.trim();
+    const { pageTexts } = await render('BC-03', { isSample: false, sourcePatch: (src) => ({ ...src, company: { ...(src.company || {}), name: longName } }) });
+    expect(pageTexts[0]).toContain('Mục đích tài liệu');
+    expect(pageTexts[1]).not.toContain('Mục đích tài liệu');
+  });
+});
