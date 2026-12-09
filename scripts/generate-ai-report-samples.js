@@ -40,7 +40,7 @@ async function main() {
     await service.runReport(created.report.id, COMPANY);
     const report = await service.getReport(created.report.id, COMPANY);
     if (report.status !== 'completed') throw new Error(`${code}: status ${report.status} ${report.errorMessage || ''}`);
-    manifest[code] = { title: report.title, periodLabel: report.periodLabel, subjectLabel: report.subjectLabel, params: report.params, aiModel: report.aiModel };
+    manifest[code] = { title: report.title, periodLabel: report.periodLabel, subjectLabel: report.subjectLabel, params: report.params, aiModel: report.aiModel, checks: report.checks, scan: report.scan };
     for (const kind of ['xlsx', 'pdf']) {
       const file = await service.getFile(report.id, COMPANY, kind);
       const name = `${code}-mau.${kind}`;
