@@ -1,46 +1,63 @@
 /**
- * Dựng PDF đánh giá theo khung chung (spec §1.11), thiết kế "Báo cáo AI — WeaveCarbon" (A4 dọc,
- * bảng màu lấy từ tài liệu LCA tham chiếu). KPI, bảng, biểu đồ lấy thẳng từ snapshot; phần chữ
- * (tóm tắt, hỏi & đáp, đề xuất) lấy từ kết quả AI đã qua Guard.
- *
- * Thứ tự: bìa (mục lục) → tóm tắt → số liệu riêng của báo cáo → trang chuyển chương "Kết quả & nhận định"
- * → hỏi & đáp → đề xuất (ma trận ưu tiên) → chất lượng dữ liệu, phạm vi & phiên bản.
+ * Dựng PDF đánh giá theo khung chung (spec §1.11), trình bày theo mẫu WC-STEEL (spec 2026-12-09):
+ * bìa → tóm tắt & kiểm soát tài liệu → kiểm tra trước khi phát hành → dải A (phạm vi, căn cứ, phương pháp)
+ * → dải B (số liệu chính, khối riêng của báo cáo, hỏi & đáp) → dải C (đề xuất, chất lượng dữ liệu, kết luận)
+ * → dải D (phiên bản, nguồn pháp lý / tiêu chuẩn). KPI, bảng, biểu đồ lấy thẳng từ snapshot; phần chữ
+ * (tóm tắt, hỏi & đáp, đề xuất) lấy từ kết quả AI đã qua Guard; bảng kiểm tra do issueChecks tính.
  */
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const { fmt, fmtDate, fmtDay } = require('./format');
+const { issueChecks } = require('./issueChecks');
 
 const FONT_DIR = path.join(__dirname, '..', '..', '..', 'assets', 'fonts');
 const F = 'VN';
 const FB = 'VN-Bold';
 
-// Bảng màu (đo từ tài liệu tham chiếu) và màu trạng thái đủ tương phản khi in.
+// Token thị giác lấy từ CSS của mẫu WC-STEEL (spec 2026-12-09 §5.1). 1 px của mẫu ≈ PX pt.
+const PX = 0.65;
+const T = {
+  brand: '#145233', ink: '#17260d', para: '#465641', muted: '#6b7665', muted2: '#52644e', kicker: '#5b6e58',
+  h2: '#163d27', h3: '#28452e', eyebrow: '#3a7859', border: '#dce8d6', rule: '#e5ece1', card: '#f8faf5',
+  th: '#f6f8f2', band: '#173d27', bandText: '#d7e5d5', bandTile: '#8fb56f', coverRule: '#cbd9c5',
+  logo: '#0B6E52', pillBg: '#fef3c7', pillText: '#92400e', footer: '#646e60'
+};
+// Màu nhãn và ô tổng theo mức kiểm tra (pass / warning / blocker / info) của mẫu.
+const LEVEL_STYLE = {
+  pass: { bg: '#dcfce7', fg: '#166534', tile: '#ecfdf3', tileBorder: '#b7e6c7' },
+  warning: { bg: '#fef3c7', fg: '#92400e', tile: '#fffbeb', tileBorder: '#f3d78d' },
+  blocker: { bg: '#ffe4e6', fg: '#9f1239', tile: '#fff1f2', tileBorder: '#f3b8c0' },
+  info: { bg: '#dbeafe', fg: '#1e40af', tile: '#eff6ff', tileBorder: '#b9d4f4' }
+};
+// Bảng màu dùng chung cho các khối nội dung, ánh xạ sang dải xanh của mẫu.
 const C = {
-  green: '#046A38', olive: '#336600', lime: '#85BB24', leaf: '#5E8A1A', pale: '#C9E2A0',
-  onGreen: '#CFE6D9', onOlive: '#E3EFD2', olivePale: '#B5D97A',
-  title: '#595959', brown: '#833C0B', body: '#1A1A1A', text2: '#404040', muted: '#6B6B6B',
-  rule: '#E3E8E5', card: '#F4F7F5', cardBorder: '#D6E4DC', note: '#F1F6F3',
-  th: '#DEEAF6', grid: '#BDD6EE', zebra: '#F7FAFD'
+  green: T.brand, olive: T.eyebrow, lime: T.bandTile, leaf: '#5b8a4a', pale: T.border,
+  title: T.muted2, brown: '#8a4b14', body: T.ink, text2: T.para, muted: T.muted,
+  rule: T.rule, card: T.card, cardBorder: T.border, note: '#f1f6ee',
+  th: T.th, grid: T.border, zebra: '#fbfcf9'
 };
 const STATUS = {
-  ok: { label: 'Ổn', color: C.green, bg: '#E6F2EC' },
-  watch: { label: 'Cần chú ý', color: '#8A5A00', bg: '#FFF1D6' },
-  risk: { label: 'Rủi ro', color: '#B42318', bg: '#FDECEA' },
-  missing: { label: 'Thiếu dữ liệu', color: '#595959', bg: '#F1F3F2' }
+  ok: { label: 'Ổn', color: LEVEL_STYLE.pass.fg, bg: LEVEL_STYLE.pass.bg },
+  watch: { label: 'Cần chú ý', color: LEVEL_STYLE.warning.fg, bg: LEVEL_STYLE.warning.bg },
+  risk: { label: 'Rủi ro', color: LEVEL_STYLE.blocker.fg, bg: LEVEL_STYLE.blocker.bg },
+  missing: { label: 'Thiếu dữ liệu', color: T.muted2, bg: '#eef2ea' }
 };
+const HEADER_TEXT = 'WEAVECARBON | BÁO CÁO CARBON AI';
 const LEVEL = { high: 'Cao', medium: 'Trung bình', low: 'Thấp' };
 const HORIZON = { '30d': 'Trong 30 ngày', quarter: 'Trong quý', year: 'Trong năm' };
 const BANNER = 'Đánh giá do AI tạo — chưa được xác minh độc lập';
-const BAR_COLORS = [C.green, C.olive, C.leaf, C.lime, '#A9CF6A', C.pale, '#7FA88F', '#B9CDBF'];
-const NUMBER_COLORS = [C.green, C.olive, C.leaf, '#4F7A2A', '#6B8F3A'];
+const BAR_COLORS = [T.brand, T.eyebrow, T.bandTile, '#5b8a4a', '#b7d39a', T.border, '#7fa88f', '#b9cdbf'];
+const NUMBER_COLORS = [T.brand, T.eyebrow, '#5b8a4a', '#4f7a2a', '#6b8f3a'];
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const M = 42;
 const CW = PAGE_W - 2 * M;
-const CONTENT_TOP = 62;
-const CONTENT_BOTTOM = PAGE_H - 52;
+const CONTENT_TOP = 46;
+const CONTENT_BOTTOM = PAGE_H - 40;
+// Logo dự án (FE/app/icon.svg): lá trắng + nét cuống trên ô bo góc #0B6E52.
 const LEAF = 'M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z';
+const LEAF_STEM = 'M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12';
 
 function asciiSlug(text) {
   return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
@@ -56,27 +73,31 @@ class Layout {
   constructor(doc, snapshot) {
     this.doc = doc;
     this.meta = snapshot.meta;
-    this.headerPages = new Set();
+    /** Các mục đánh số "n. …" theo thứ tự xuất hiện, kèm trang — dùng cho "Cấu trúc báo cáo". */
+    this.sections = [];
   }
 
+  /** Logo dự án: ô bo góc #0B6E52, lá trắng, nét cuống cùng màu ô (như FE/app/icon.svg). */
   logo(x, y, size) {
     const { doc } = this;
     const k = size / 512;
     doc.save();
     doc.translate(x, y).scale(k);
-    doc.roundedRect(40, 40, 432, 432, 120).fill(C.green);
+    doc.roundedRect(40, 40, 432, 432, 120).fill(T.logo);
     doc.translate(112, 112).scale(12);
     doc.path(LEAF).fill('#FFFFFF');
+    doc.path(LEAF_STEM).lineWidth(2.4).lineCap('round').lineJoin('round').stroke(T.logo);
     doc.restore();
   }
 
-  /** Trang nội dung mới: đầu trang chạy (logo + doanh nghiệp), con trỏ ở đầu vùng nội dung. */
+  pageNo() {
+    return this.doc.bufferedPageRange().count;
+  }
+
+  /** Trang nội dung mới; đầu/chân trang vẽ ở bước cuối (footers) khi đã biết tổng số trang. */
   newPage() {
     const { doc } = this;
     doc.addPage();
-    this.logo(M, 21, 16.5);
-    doc.font(FB).fontSize(11.25).fillColor(C.green).text('WeaveCarbon', M + 22, 23.5, { lineBreak: false });
-    doc.font(FB).fontSize(9).fillColor(C.text2).text(this.meta.companyName || '', M + 150, 25, { width: CW - 150, align: 'right', lineBreak: false, ellipsis: true });
     doc.x = M;
     doc.y = CONTENT_TOP;
   }
@@ -85,18 +106,110 @@ class Layout {
     if (this.doc.y + height > CONTENT_BOTTOM) this.newPage();
   }
 
-  pageTitle(text) {
+  /** Tiêu đề mục đánh số liên tục "n. …" (h2 của mẫu: 21 px, #163d27), ngăn mục trước bằng đường kẻ. */
+  sectionTitle(text) {
     const { doc } = this;
-    this.ensure(60);
-    doc.font(FB).fontSize(21).fillColor(C.title).text(text, M, doc.y, { width: CW });
-    doc.y += 8;
+    if (doc.y > CONTENT_TOP + 4) {
+      this.ensure(90);
+      if (doc.y > CONTENT_TOP + 4) {
+        doc.y += 6;
+        this.rule(doc.y);
+        doc.y += 14;
+      }
+    }
+    const number = this.sections.length + 1;
+    this.sections.push({ number, title: text, page: this.pageNo() });
+    doc.font(F).fontSize(21 * PX + 1.5).fillColor(T.h2).text(`${number}. ${text}`, M, doc.y, { width: CW });
+    doc.y += 7;
   }
 
-  h2(text, { size = 12.75 } = {}) {
+  /** Mục nội dung (giữ tên hàm cũ cho các khối riêng của từng báo cáo). */
+  pageTitle(text) {
+    this.sectionTitle(text);
+  }
+
+  h2(text, { size = 10.5 } = {}) {
     const { doc } = this;
     this.ensure(46);
-    doc.font(FB).fontSize(size).fillColor(C.green).text(text, M, doc.y, { width: CW });
+    doc.font(FB).fontSize(size).fillColor(T.h3).text(text, M, doc.y, { width: CW });
     doc.y += 5;
+  }
+
+  /** Dòng nhãn nhỏ in hoa (eyebrow của mẫu: 9 px đậm, giãn chữ .14em, #3a7859). */
+  eyebrow(text, x = M, y = this.doc.y) {
+    const { doc } = this;
+    doc.font(FB).fontSize(6.5).fillColor(T.eyebrow).text(text, x, y, { characterSpacing: 1.1, lineBreak: false });
+    doc.y = y + 11;
+  }
+
+  /** Dải phần A–D: nền #173d27, ô chữ cái #8fb56f, tiêu đề trắng, mô tả #d7e5d5. Luôn kèm chỗ cho mục đầu tiên. */
+  partBand(letter, title, subtitle) {
+    const { doc } = this;
+    const h = 48;
+    this.ensure(h + 120);
+    if (doc.y > CONTENT_TOP + 4) doc.y += 10;
+    const x = M - 12;
+    const w = CW + 24;
+    const y = doc.y;
+    doc.rect(x, y, w, h).fill(T.band);
+    doc.roundedRect(x + 16, y + 12, 22, 22, 6).fill(T.bandTile);
+    doc.font(FB).fontSize(11).fillColor(T.ink).text(letter, x + 16, y + 17.5, { width: 22, align: 'center', lineBreak: false });
+    doc.font(F).fontSize(19 * PX + 0.5).fillColor('#FFFFFF').text(title, x + 48, y + 10, { width: w - 64, lineBreak: false, ellipsis: true });
+    doc.font(F).fontSize(7).fillColor(T.bandText).text(subtitle, x + 48, y + 29, { width: w - 64, lineBreak: false, ellipsis: true });
+    doc.x = M;
+    doc.y = y + h + 18;
+  }
+
+  /** Nhãn mức kiểm tra dạng viên thuốc (PASS / WARNING / BLOCKER / INFO). Trả về bề rộng. */
+  statusPill(level, x, y, label) {
+    const { doc } = this;
+    const st = LEVEL_STYLE[level] || LEVEL_STYLE.info;
+    doc.font(FB).fontSize(6.5);
+    const w = doc.widthOfString(label) + 12;
+    doc.roundedRect(x, y, w, 12, 6).fill(st.bg);
+    doc.fillColor(st.fg).text(label, x + 6, y + 2.8, { lineBreak: false });
+    return w;
+  }
+
+  /** Bốn ô tổng PASS / WARNING / BLOCKER / INFO của mẫu. */
+  checkTiles(counts, y = this.doc.y) {
+    const { doc } = this;
+    const gap = 6;
+    const w = (CW - gap * 3) / 4;
+    const h = 40;
+    ['pass', 'warning', 'blocker', 'info'].forEach((level, i) => {
+      const st = LEVEL_STYLE[level];
+      const x = M + i * (w + gap);
+      doc.roundedRect(x, y, w, h, 6).fillAndStroke(st.tile, st.tileBorder);
+      doc.font(FB).fontSize(14).fillColor(T.ink).text(String(counts[level] || 0), x + 9, y + 6, { lineBreak: false });
+      doc.font(F).fontSize(6.2).fillColor(T.ink).text(level.toUpperCase(), x + 9, y + 26, { characterSpacing: 0.5, lineBreak: false });
+    });
+    doc.lineWidth(0.75);
+    doc.x = M;
+    doc.y = y + h + 12;
+  }
+
+  /** Bảng hai cột "nhãn | giá trị" của mẫu: cột nhãn nền #f6f8f2 chữ đậm, viền #dce8d6. */
+  factTable(rows, { x = M, width = CW, labelShare = 0.34 } = {}) {
+    const { doc } = this;
+    const lw = width * labelShare;
+    const vw = width - lw;
+    const pad = 5;
+    for (const [label, value] of rows) {
+      const text = value === null || value === undefined || value === '' ? '—' : String(value);
+      doc.font(F).fontSize(7.5);
+      const h = Math.max(doc.heightOfString(text, { width: vw - 2 * pad }), doc.font(FB).heightOfString(String(label), { width: lw - 2 * pad })) + 2 * pad;
+      this.ensure(h);
+      const y = doc.y;
+      doc.rect(x, y, lw, h).fill(T.th);
+      doc.lineWidth(0.6).strokeColor(T.border).rect(x, y, width, h).stroke();
+      doc.moveTo(x + lw, y).lineTo(x + lw, y + h).stroke();
+      doc.font(FB).fontSize(7.5).fillColor(T.h3).text(String(label), x + pad, y + pad, { width: lw - 2 * pad });
+      doc.font(F).fontSize(7.5).fillColor(T.ink).text(text, x + lw + pad, y + pad, { width: vw - 2 * pad });
+      doc.y = y + h;
+    }
+    doc.x = M;
+    doc.y += 10;
   }
 
   para(text, { size = 10, color = C.body, bold = false, x = M, width = CW, after = 4 } = {}) {
@@ -121,10 +234,10 @@ class Layout {
   chip(status, x, y) {
     const s = STATUS[status] || STATUS.missing;
     const { doc } = this;
-    doc.font(FB).fontSize(9);
-    const w = doc.widthOfString(s.label) + 12;
-    doc.roundedRect(x, y, w, 15, 3).fill(s.bg);
-    doc.fillColor(s.color).text(s.label, x + 6, y + 3, { lineBreak: false });
+    doc.font(FB).fontSize(8.5);
+    const w = doc.widthOfString(s.label) + 14;
+    doc.roundedRect(x, y, w, 15, 7.5).fill(s.bg);
+    doc.fillColor(s.color).text(s.label, x + 7, y + 3.4, { lineBreak: false });
     return w;
   }
 
@@ -279,7 +392,7 @@ class Layout {
 }
 
 // ── Bìa ──────────────────────────────────────────────────────────────
-function cover(l, definition, snapshot, meta) {
+function cover(l, definition, snapshot, meta, checks) { // eslint-disable-line no-unused-vars
   const { doc } = l;
   const sm = snapshot.meta;
   doc.addPage();
@@ -417,8 +530,7 @@ function keepTogether(label) {
 // ── Tóm tắt ──────────────────────────────────────────────────────────
 function summaryPage(l, snapshot, assessment) {
   const { doc } = l;
-  l.newPage();
-  l.pageTitle('Tóm tắt');
+  l.pageTitle('Số liệu chính');
   l.h2('Bức tranh chung');
   const items = assessment.summary.length ? assessment.summary : [{ statement: 'Chưa có nhận định tự động. Xem các chỉ số bên dưới và file XLSX.', status: 'missing', refs: [] }];
   const textX = M + 74;
@@ -495,7 +607,6 @@ function summaryPage(l, snapshot, assessment) {
 function specialBlock(l, snapshot) {
   const sp = snapshot.special || {};
   const code = snapshot.meta.code;
-  l.newPage();
   if (code === 'BC-01') {
     l.pageTitle('Diễn biến phát thải');
     l.h2('Phát thải 12 tháng (tCO₂e)');
@@ -775,8 +886,7 @@ function dividerPage(l, definition, { number, title, intro, items }) {
 // ── Hỏi & đáp ────────────────────────────────────────────────────────
 function qaBlock(l, definition, assessment) {
   const { doc } = l;
-  l.newPage();
-  l.pageTitle('Kết quả & nhận định');
+  l.pageTitle('Câu hỏi & trả lời');
   assessment.answers.forEach((a, index) => {
     const question = a.question || definition.questions.find((q) => q.id === a.question_id)?.text || a.question_id;
     doc.font(FB).fontSize(12.75);
@@ -831,7 +941,6 @@ function qaBlock(l, definition, assessment) {
 // ── Đề xuất ──────────────────────────────────────────────────────────
 function recommendationsBlock(l, assessment) {
   const { doc } = l;
-  l.newPage();
   l.pageTitle('Đề xuất ưu tiên');
   const recs = assessment.recommendations;
   if (!recs.length) {
@@ -922,8 +1031,7 @@ function priorityMatrix(l, recs) {
 // ── Chất lượng dữ liệu, phạm vi & phiên bản ──────────────────────────
 function qualityBlock(l, snapshot, assessment) {
   const { doc } = l;
-  l.newPage();
-  l.pageTitle('Chất lượng dữ liệu & phạm vi');
+  l.pageTitle('Chất lượng dữ liệu');
   const q = snapshot.quality;
   const facts = [];
   if (q.l3PlusPct !== null && q.l3PlusPct !== undefined) facts.push(`${fmt(q.l3PlusPct, 1)}% dữ liệu đạt mức L3 trở lên`);
@@ -1014,7 +1122,8 @@ function scopeHeight(doc, definition) {
 
 function scopeBlock(l, definition) {
   const { doc } = l;
-  l.h2('Phạm vi & phương pháp', { size: 11.25 });
+  l.sectionTitle('Đối tượng, mục tiêu và phạm vi');
+  l.h2('Phạm vi & phương pháp');
   const groups = scopeGroups(definition);
   const labelW = SCOPE_LABEL_W;
   const textW = CW - labelW - 10;
@@ -1060,9 +1169,8 @@ function versionLayout(doc, definition, meta) {
 function versionBlock(l, definition, meta) {
   const { doc } = l;
   const { items, cols, gap, colW, starts, rowsH, boxH } = versionLayout(doc, definition, meta);
-  l.ensure(boxH + 24);
-  doc.font(FB).fontSize(11.25).fillColor(C.green).text('Thông tin phiên bản', M, doc.y, { width: CW });
-  doc.y += 5;
+  l.ensure(boxH + 90);
+  l.sectionTitle('Thông tin phiên bản');
   const y = doc.y;
   doc.roundedRect(M, y, CW, boxH, 6).fill(C.card);
   let ry = y + 12;
@@ -1079,16 +1187,31 @@ function versionBlock(l, definition, meta) {
   doc.y = y + boxH + 10;
 }
 
+/** Mã báo cáo kiểu mẫu (WC-…): mã báo cáo + kỳ, thêm DEMO với dữ liệu mẫu. */
+function reportNumber(definition, snapshot) {
+  const parts = ['WC', definition.code, asciiSlug(snapshot.meta.periodLabel).toUpperCase(), snapshot.meta.isSample ? 'DEMO' : null];
+  return parts.filter(Boolean).join('-');
+}
+
+/**
+ * Đầu trang (từ trang 2) "WEAVECARBON | BÁO CÁO CARBON AI" và chân trang (mã báo cáo · câu cảnh báo AI · Trang x/y),
+ * như mẫu; câu BANNER vẫn có trên mọi trang.
+ */
 function footers(doc, definition, snapshot) {
   const range = doc.bufferedPageRange();
+  const number = reportNumber(definition, snapshot);
   for (let i = range.start; i < range.start + range.count; i += 1) {
     doc.switchToPage(i);
-    const y = PAGE_H - 31;
-    doc.moveTo(M, y - 9).lineTo(PAGE_W - M, y - 9).lineWidth(0.75).strokeColor(C.rule).stroke();
-    doc.font(F).fontSize(9).fillColor(C.muted);
-    doc.text(BANNER, M, y, { width: 260, lineBreak: false });
-    doc.text(`${definition.code} · ${snapshot.meta.periodLabel || ''}${snapshot.meta.isSample ? ' · DEMO' : ''}`, M + 260, y, { width: CW - 260 - 44, align: 'right', lineBreak: false, ellipsis: true });
-    doc.text(`${i + 1}/${range.count}`, PAGE_W - M - 40, y, { width: 40, align: 'right', lineBreak: false });
+    if (i > range.start) {
+      doc.font(FB).fontSize(7.5).fillColor(T.brand).text(HEADER_TEXT, M, 17, { lineBreak: false });
+      doc.moveTo(M, 28).lineTo(PAGE_W - M, 28).lineWidth(0.6).strokeColor(T.border).stroke();
+    }
+    const y = PAGE_H - 22;
+    doc.moveTo(M, y - 7).lineTo(PAGE_W - M, y - 7).lineWidth(0.6).strokeColor(T.border).stroke();
+    doc.font(F).fontSize(7).fillColor(T.footer);
+    doc.text(number, M, y, { width: 190, lineBreak: false, ellipsis: true });
+    doc.text(BANNER, M + 190, y, { width: CW - 190 - 60, align: 'center', lineBreak: false, ellipsis: true });
+    doc.text(`Trang ${i + 1}/${range.count}`, PAGE_W - M - 60, y, { width: 60, align: 'right', lineBreak: false });
   }
 }
 
@@ -1128,36 +1251,27 @@ function renderPdf(definition, snapshot, assessment, meta) {
     doc.on('error', reject);
     try {
       const l = new Layout(doc, snapshot);
-      const pageNo = () => doc.bufferedPageRange().count;
-      const toc = cover(l, definition, snapshot, meta);
-      // Mỗi phần bắt đầu ở trang mới: số trang trong mục lục = số trang hiện có + 1 ngay trước khi dựng phần đó.
-      const summaryAt = pageNo() + 1;
+      const checks = issueChecks({ snapshot, assessment, status: meta.status || 'completed', removedAnswers: meta.removedAnswers || 0 });
+      const toc = cover(l, definition, snapshot, meta, checks);
+      const scoped = { ...definition, references: referencesFor(definition, snapshot) };
+
+      l.newPage();
+      l.partBand('A', 'Phạm vi, căn cứ & phương pháp', 'Xác định đúng đối tượng, khung tham chiếu và cách tính trước khi đọc kết quả.');
+      scopeBlock(l, scoped, snapshot);
+
+      l.partBand('B', 'Kết quả & nhận định', 'Số liệu luôn đi kèm chất lượng dữ liệu, chứng từ và mã dẫn chứng để tra lại trong file Excel.');
       summaryPage(l, snapshot, assessment);
       specialBlock(l, snapshot);
-      const dividerAt = pageNo() + 1;
-      dividerPage(l, definition, {
-        number: '02',
-        title: 'Kết quả & nhận định',
-        intro: `${definition.questions.length} câu hỏi cố định của ${definition.title.toLowerCase().startsWith('báo cáo') ? definition.title.toLowerCase() : `báo cáo ${definition.title}`}. Mỗi câu trả lời kèm mã dẫn chứng để tra lại trong file XLSX.`,
-        items: definition.questions.map((q) => q.text)
-      });
       qaBlock(l, definition, assessment);
-      const recsStart = pageNo() + 1;
+
+      l.partBand('C', 'Đề xuất, chất lượng dữ liệu & kết luận', 'Chuyển kết quả thành việc cần làm và nêu rõ giới hạn trước khi dùng báo cáo.');
       recommendationsBlock(l, assessment);
-      const qualityAt = pageNo() + 1;
       qualityBlock(l, snapshot, assessment);
-      // Phạm vi và thông tin phiên bản là trang khép lại: không để khối phiên bản rơi một mình sang trang mới.
-      const scoped = { ...definition, references: referencesFor(definition, snapshot) };
-      if (doc.y + scopeHeight(doc, scoped) + versionLayout(doc, definition, meta).height > CONTENT_BOTTOM) l.newPage();
-      scopeBlock(l, scoped);
+
+      l.partBand('D', 'Phụ lục & truy vết', 'Giữ đường dẫn từ kết quả về số liệu, hệ số, chứng từ và căn cứ áp dụng.');
       versionBlock(l, definition, meta);
       doc.switchToPage(0);
-      drawToc(doc, toc, [
-        ['Tóm tắt & số liệu chính', summaryAt],
-        ['Kết quả & nhận định', dividerAt],
-        ['Đề xuất ưu tiên', recsStart],
-        ['Chất lượng dữ liệu & phạm vi', qualityAt]
-      ]);
+      drawToc(doc, toc, l.sections.slice(0, 4).map((sec) => [sec.title, sec.page]));
       footers(doc, definition, snapshot);
       doc.end();
     } catch (error) {
