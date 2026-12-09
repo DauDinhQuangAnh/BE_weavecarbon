@@ -1,11 +1,14 @@
 /** Dựng file XLSX theo khung chung (spec §1.10): Tổng quan → các sheet số liệu → Nguồn & phương pháp. */
 const ExcelJS = require('exceljs');
+const { dataChecks, LEVEL_LABEL } = require('./issueChecks');
 
 const BRAND = 'FF1A7A4A';
 const BRAND_LIGHT = 'FFE8F5EE';
 const HEADER_FILL = 'FFDCEBE2';
 const STATUS_FILL = { ok: 'FFE8F5EE', watch: 'FFFFF6E0', risk: 'FFFDECEA', missing: 'FFEEEEEE' };
 const STATUS_LABEL = { ok: 'Ổn', watch: 'Cần chú ý', risk: 'Rủi ro', missing: 'Thiếu dữ liệu' };
+const CHECK_FILL = { pass: 'FFDCFCE7', warning: 'FFFEF3C7', blocker: 'FFFFE4E6', info: 'FFDBEAFE' };
+const CHECK_FONT = { pass: 'FF166534', warning: 'FF92400E', blocker: 'FF9F1239', info: 'FF1E40AF' };
 const DATA_HEADER_ROW = 4;
 
 function fill(argb) {
@@ -82,6 +85,29 @@ function buildOverview(wb, definition, snapshot, meta) {
     row.getCell(2).numFmt = numFmt;
     if (value === null) row.getCell(3).value = 'Chưa có dữ liệu';
   }
+
+  // Kiểm tra trước khi phát hành: 6 kiểm tra dữ liệu, trùng từng chữ với PDF (4 kiểm tra về AI chỉ có trong PDF).
+  r += 2;
+  sectionHeader(ws, r, 'KIỂM TRA TRƯỚC KHI PHÁT HÀNH');
+  r += 1;
+  const checkHead = ws.getRow(r);
+  ['Kiểm tra', 'Trạng thái', 'Chi tiết'].forEach((h, i) => {
+    checkHead.getCell(i + 1).value = h;
+    checkHead.getCell(i + 1).font = { bold: true };
+    checkHead.getCell(i + 1).fill = fill(HEADER_FILL);
+  });
+  for (const check of dataChecks(snapshot)) {
+    r += 1;
+    const row = ws.getRow(r);
+    row.getCell(1).value = check.label;
+    row.getCell(2).value = LEVEL_LABEL[check.level];
+    row.getCell(2).font = { bold: true, color: { argb: CHECK_FONT[check.level] } };
+    row.getCell(2).fill = fill(CHECK_FILL[check.level]);
+    row.getCell(3).value = check.detail;
+  }
+  r += 1;
+  ws.getRow(r).getCell(1).value = '• 4 kiểm tra về nhận định AI (câu trả lời, Guard, độ tin cậy, xác minh) nằm trong bản PDF.';
+  ws.getRow(r).getCell(1).font = { italic: true, color: { argb: 'FF555555' } };
 
   r += 2;
   sectionHeader(ws, r, 'BÁO CÁO NÀY GỒM');

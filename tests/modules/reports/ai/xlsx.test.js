@@ -3,6 +3,7 @@ const { buildWorkbook } = require('../../../../src/modules/reports/ai/xlsx');
 const { buildSnapshot } = require('../../../../src/modules/reports/ai/builders');
 const { getSampleSource } = require('../../../../src/modules/reports/ai/sampleSources');
 const { getDefinition } = require('../../../../src/modules/reports/ai/definitions');
+const { dataChecks, LEVEL_LABEL } = require('../../../../src/modules/reports/ai/issueChecks');
 
 async function workbookFor(code, params, sourceOverride = null) {
   const source = sourceOverride || getSampleSource(code, params);
@@ -117,4 +118,20 @@ describe('KPI number format', () => {
     expect(formatOf('Phát thải nội hàm trên mỗi tấn')).toBe('#,##0.000');
     expect(formatOf('Sản lượng của kỳ')).toBe('#,##0.00');
   });
+
+  test('Tổng quan có mục "KIỂM TRA TRƯỚC KHI PHÁT HÀNH" đúng 6 kiểm tra dữ liệu, ghi chú 4 kiểm tra AI ở PDF', async () => {
+    const { wb, snapshot } = await workbookFor('BC-03', { reportingYear: 2025 });
+    const ws = wb.getWorksheet('Tổng quan');
+    let headerRow = null;
+    ws.eachRow((row, n) => { if (String(row.getCell(1).value || '') === 'KIỂM TRA TRƯỚC KHI PHÁT HÀNH') headerRow = n; });
+    expect(headerRow).not.toBeNull();
+    expect([1, 2, 3].map((c) => ws.getRow(headerRow + 1).getCell(c).value)).toEqual(['Kiểm tra', 'Trạng thái', 'Chi tiết']);
+    const expected = dataChecks(snapshot);
+    expected.forEach((check, i) => {
+      const row = ws.getRow(headerRow + 2 + i);
+      expect([row.getCell(1).value, row.getCell(2).value, row.getCell(3).value]).toEqual([check.label, LEVEL_LABEL[check.level], check.detail]);
+    });
+    expect(String(ws.getRow(headerRow + 2 + expected.length).getCell(1).value)).toMatch(/4 kiểm tra về nhận định AI.*PDF/);
+  });
 });
+
