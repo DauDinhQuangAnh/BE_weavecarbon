@@ -8,6 +8,7 @@
  */
 const path = require('path');
 const PDFDocument = require('pdfkit');
+const { fmt, fmtDate, fmtDay } = require('./format');
 
 const FONT_DIR = path.join(__dirname, '..', '..', '..', 'assets', 'fonts');
 const F = 'VN';
@@ -40,25 +41,6 @@ const CW = PAGE_W - 2 * M;
 const CONTENT_TOP = 62;
 const CONTENT_BOTTOM = PAGE_H - 52;
 const LEAF = 'M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z';
-
-function fmt(value, digits) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-  const n = Number(value);
-  const d = digits !== undefined ? digits : (Math.abs(n) >= 100 ? 1 : 2);
-  return n.toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
-}
-
-function fmtDate(value) {
-  if (!value) return '—';
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-}
-
-/** "2026-12-10" → "10/12/2026"; giữ nguyên chuỗi khác. */
-function fmtDay(value) {
-  const m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : (value ? String(value) : '—');
-}
 
 function asciiSlug(text) {
   return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
