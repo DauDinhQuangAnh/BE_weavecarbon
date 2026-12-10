@@ -1,5 +1,6 @@
 /** Dựng file XLSX theo khung chung (spec §1.10): Tổng quan → các sheet số liệu → Nguồn & phương pháp. */
 const ExcelJS = require('exceljs');
+const { UI_EN } = require('./i18n/en');
 
 const BRAND = 'FF1A7A4A';
 const BRAND_LIGHT = 'FFE8F5EE';
@@ -26,9 +27,12 @@ function sectionHeader(ws, rowNumber, text, width = 6) {
 }
 
 function buildOverview(wb, definition, snapshot, meta) {
-  const ws = wb.addWorksheet('Tổng quan', { properties: { tabColor: { argb: BRAND } } });
+  const en = meta?.locale === 'en';
+  const ui = en ? UI_EN.xlsx : null;
+  const statusLabels = en ? UI_EN.status : STATUS_LABEL;
+  const ws = wb.addWorksheet(en ? ui.overviewSheet : 'Tổng quan', { properties: { tabColor: { argb: BRAND } } });
   ws.columns = [{ width: 38 }, { width: 18 }, { width: 22 }, { width: 16 }, { width: 14 }, { width: 16 }];
-  const demo = snapshot.meta.isSample ? ' — DEMO (dữ liệu mẫu)' : '';
+  const demo = snapshot.meta.isSample ? (en ? UI_EN.demoXlsxSuffix : ' — DEMO (dữ liệu mẫu)') : '';
   title(ws, `${definition.title.toUpperCase()}${demo}`, { size: 16 });
   ws.getCell('A2').value = `${snapshot.meta.companyName} · ${snapshot.meta.subjectLabel} · ${snapshot.meta.periodLabel}`;
   ws.getCell('A2').font = { color: { argb: 'FF555555' } };
@@ -36,10 +40,10 @@ function buildOverview(wb, definition, snapshot, meta) {
   ws.getCell('A3').font = { italic: true, color: { argb: 'FF555555' } };
 
   let r = 5;
-  sectionHeader(ws, r, 'CHỈ SỐ CHÍNH');
+  sectionHeader(ws, r, en ? ui.kpisHeader : 'CHỈ SỐ CHÍNH');
   r += 1;
   const head = ws.getRow(r);
-  ['Chỉ số', 'Giá trị', 'Đơn vị', 'Kỳ trước', 'Thay đổi (%)', 'Trạng thái'].forEach((h, i) => {
+  (en ? ui.kpiCols : ['Chỉ số', 'Giá trị', 'Đơn vị', 'Kỳ trước', 'Thay đổi (%)', 'Trạng thái']).forEach((h, i) => {
     head.getCell(i + 1).value = h;
     head.getCell(i + 1).font = { bold: true };
     head.getCell(i + 1).fill = fill(HEADER_FILL);
@@ -57,37 +61,47 @@ function buildOverview(wb, definition, snapshot, meta) {
     row.getCell(4).numFmt = kpiFmt;
     row.getCell(5).value = k.changePct;
     row.getCell(5).numFmt = '+0.0;-0.0;0.0';
-    row.getCell(6).value = STATUS_LABEL[k.status];
+    row.getCell(6).value = statusLabels[k.status];
     row.getCell(6).fill = fill(STATUS_FILL[k.status]);
   }
 
   // Các số chất lượng dữ liệu in trong PDF (phần "Chất lượng dữ liệu & phạm vi", mã dẫn chứng QUALITY).
   const q = snapshot.quality || {};
   r += 2;
-  sectionHeader(ws, r, 'CHẤT LƯỢNG DỮ LIỆU (mã QUALITY)');
-  const qualityRows = [
-    ['Dữ liệu đạt mức L3 trở lên (%)', q.l3PlusPct ?? null, '0.0'],
-    ['Số liệu có chứng từ (%)', q.evidencePct ?? null, '0.0'],
-    ['Đã xác nhận hoặc đã duyệt (%)', q.verifiedPct ?? null, '0.0'],
-    ['Số nhóm dữ liệu đã đánh giá', q.assessedItems ?? 0, '0'],
-    ...['L1', 'L2', 'L3', 'L4', 'L5'].map((level) => [`Mức ${level}`, q.levels?.[level] ?? 0, '0']),
-    ['Điểm chất lượng trung bình (1–5)', q.avgScore ?? null, '0.00'],
-    ['Số khoảng trống dữ liệu', (q.gaps || []).length, '0']
-  ];
+  sectionHeader(ws, r, en ? ui.qualityHeader : 'CHẤT LƯỢNG DỮ LIỆU (mã QUALITY)');
+  const qualityRows = en
+    ? [
+        [ui.qualityRows.l3, q.l3PlusPct ?? null, '0.0'],
+        [ui.qualityRows.ev, q.evidencePct ?? null, '0.0'],
+        [ui.qualityRows.ver, q.verifiedPct ?? null, '0.0'],
+        [ui.qualityRows.assessed, q.assessedItems ?? 0, '0'],
+        ...['L1', 'L2', 'L3', 'L4', 'L5'].map((level) => [`${ui.qualityRows.levelPrefix} ${level}`, q.levels?.[level] ?? 0, '0']),
+        [ui.qualityRows.avg, q.avgScore ?? null, '0.00'],
+        [ui.qualityRows.gaps, (q.gaps || []).length, '0']
+      ]
+    : [
+        ['Dữ liệu đạt mức L3 trở lên (%)', q.l3PlusPct ?? null, '0.0'],
+        ['Số liệu có chứng từ (%)', q.evidencePct ?? null, '0.0'],
+        ['Đã xác nhận hoặc đã duyệt (%)', q.verifiedPct ?? null, '0.0'],
+        ['Số nhóm dữ liệu đã đánh giá', q.assessedItems ?? 0, '0'],
+        ...['L1', 'L2', 'L3', 'L4', 'L5'].map((level) => [`Mức ${level}`, q.levels?.[level] ?? 0, '0']),
+        ['Điểm chất lượng trung bình (1–5)', q.avgScore ?? null, '0.00'],
+        ['Số khoảng trống dữ liệu', (q.gaps || []).length, '0']
+      ];
   for (const [label, value, numFmt] of qualityRows) {
     r += 1;
     const row = ws.getRow(r);
     row.getCell(1).value = label;
     row.getCell(2).value = value;
     row.getCell(2).numFmt = numFmt;
-    if (value === null) row.getCell(3).value = 'Chưa có dữ liệu';
+    if (value === null) row.getCell(3).value = en ? ui.noData : 'Chưa có dữ liệu';
   }
 
   r += 2;
-  sectionHeader(ws, r, 'BÁO CÁO NÀY GỒM');
+  sectionHeader(ws, r, en ? ui.contentsHeader : 'BÁO CÁO NÀY GỒM');
   r += 1;
   const listHead = ws.getRow(r);
-  ['Sheet', 'Nội dung', 'Dùng để'].forEach((h, i) => {
+  (en ? ui.contentsCols : ['Sheet', 'Nội dung', 'Dùng để']).forEach((h, i) => {
     listHead.getCell(i + 1).value = h;
     listHead.getCell(i + 1).font = { bold: true };
     listHead.getCell(i + 1).fill = fill(HEADER_FILL);
@@ -104,8 +118,8 @@ function buildOverview(wb, definition, snapshot, meta) {
   }
 
   r += 2;
-  sectionHeader(ws, r, 'CÁCH ĐỌC');
-  const howTo = [
+  sectionHeader(ws, r, en ? ui.howToHeader : 'CÁCH ĐỌC');
+  const howTo = en ? ui.howToLines : [
     'Bảng "Chỉ số chính" cho bức tranh chung; màu xanh = ổn, vàng = cần chú ý, đỏ = rủi ro, xám = thiếu dữ liệu.',
     'Bấm tên sheet ở mục "Báo cáo này gồm" để mở chi tiết. Mỗi dòng có cột "Mã" để đối chiếu với bản đánh giá PDF.',
     'Mọi con số do hệ thống WeaveCarbon tính từ dữ liệu đã nhập; bản PDF chỉ diễn giải các con số này.'
@@ -113,24 +127,31 @@ function buildOverview(wb, definition, snapshot, meta) {
   for (const line of howTo) { r += 1; ws.getRow(r).getCell(1).value = `• ${line}`; }
 
   r += 2;
-  sectionHeader(ws, r, 'LƯU Ý');
+  sectionHeader(ws, r, en ? ui.notesHeader : 'LƯU Ý');
   for (const note of definition.scopeNotes) { r += 1; ws.getRow(r).getCell(1).value = `• ${note}`; }
-  if (snapshot.meta.isSample) { r += 1; ws.getRow(r).getCell(1).value = '• Đây là DỮ LIỆU MẪU để dùng thử, không phản ánh doanh nghiệp thật.'; }
+  if (snapshot.meta.isSample) {
+    r += 1;
+    ws.getRow(r).getCell(1).value = `• ${en ? ui.demoNote : 'Đây là DỮ LIỆU MẪU để dùng thử, không phản ánh doanh nghiệp thật.'}`;
+  }
 
   r += 2;
   const footer = ws.getRow(r);
-  footer.getCell(1).value = `Mã báo cáo ${definition.code} · Phiên bản ${definition.version} · Mã số liệu ${meta.snapshotSha256.slice(0, 16)}… · ID ${meta.reportId}`;
+  footer.getCell(1).value = en
+    ? ui.footer(definition.code, definition.version, meta.snapshotSha256, meta.reportId)
+    : `Mã báo cáo ${definition.code} · Phiên bản ${definition.version} · Mã số liệu ${meta.snapshotSha256.slice(0, 16)}… · ID ${meta.reportId}`;
   footer.getCell(1).font = { size: 8, color: { argb: 'FF888888' } };
   ws.views = [{ showGridLines: false }];
 }
 
-function buildDataSheet(wb, s, isSample) {
+function buildDataSheet(wb, s, isSample, locale = 'vi') {
+  const en = locale === 'en';
+  const ui = en ? UI_EN.xlsx : null;
   const ws = wb.addWorksheet(s.name);
-  const columns = [{ key: 'ref', header: 'Mã' }, ...s.columns];
+  const columns = [{ key: 'ref', header: en ? ui.refHeader : 'Mã' }, ...s.columns];
   ws.columns = columns.map((c) => ({ key: c.key, width: Math.min(Math.max(String(c.header).length + 4, c.key === 'ref' ? 12 : 14), 48) }));
   title(ws, `${s.name}${isSample ? ' — DEMO' : ''}`, { size: 13 });
   ws.getCell('A2').value = s.description;
-  ws.getCell('A3').value = `Dùng để: ${s.purpose}`;
+  ws.getCell('A3').value = `${en ? ui.purposePrefix : 'Dùng để:'} ${s.purpose}`;
   ws.getCell('A2').font = { color: { argb: 'FF555555' } };
   ws.getCell('A3').font = { italic: true, color: { argb: 'FF555555' } };
 
@@ -144,7 +165,7 @@ function buildDataSheet(wb, s, isSample) {
   });
 
   if (!s.rows.length) {
-    ws.getRow(DATA_HEADER_ROW + 1).getCell(1).value = 'Không có dữ liệu cho mục này trong phạm vi báo cáo.';
+    ws.getRow(DATA_HEADER_ROW + 1).getCell(1).value = en ? 'No records available in this report scope.' : 'Không có dữ liệu cho mục này trong phạm vi báo cáo.';
     ws.getRow(DATA_HEADER_ROW + 1).getCell(1).font = { italic: true, color: { argb: 'FF888888' } };
   }
   s.rows.forEach((row, index) => {
@@ -167,12 +188,12 @@ function buildDataSheet(wb, s, isSample) {
 /**
  * @returns {Promise<Buffer>}
  */
-async function buildWorkbook(definition, snapshot, meta) {
+async function buildWorkbook(definition, snapshot, meta = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'WeaveCarbon';
   wb.title = definition.title;
   buildOverview(wb, definition, snapshot, meta);
-  for (const s of snapshot.sheets) buildDataSheet(wb, s, snapshot.meta.isSample);
+  for (const s of snapshot.sheets) buildDataSheet(wb, s, snapshot.meta.isSample, meta.locale || 'vi');
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 

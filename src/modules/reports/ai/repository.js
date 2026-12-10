@@ -1,7 +1,7 @@
 /** Lưu trữ Báo cáo AI trong bảng ai_reports (file XLSX/PDF lưu dạng bytea). */
 const crypto = require('crypto');
 
-const LIGHT_COLUMNS = `id, company_id, created_by, definition_code, definition_version, question_set_version, params, use_sample,
+const LIGHT_COLUMNS = `id, company_id, created_by, definition_code, definition_version, question_set_version, params, use_sample, locale,
   status, error_code, error_message, title, period_label, subject_label, snapshot_sha256, xlsx_sha256, pdf_sha256,
   ai_provider, ai_model, prompt_sha256, guard_result, reviewed_by_name, reviewed_at, created_at, updated_at, completed_at,
   (xlsx IS NOT NULL) AS has_xlsx, (pdf IS NOT NULL) AS has_pdf`;
@@ -9,17 +9,17 @@ const JSON_COLUMNS = new Set(['params', 'snapshot', 'assessment', 'guard_result'
 const UPDATABLE = new Set([
   'status', 'error_code', 'error_message', 'title', 'period_label', 'subject_label', 'snapshot', 'snapshot_sha256',
   'xlsx', 'xlsx_sha256', 'pdf', 'pdf_sha256', 'ai_provider', 'ai_model', 'prompt_sha256', 'assessment', 'guard_result',
-  'reviewed_by_name', 'reviewed_at', 'completed_at'
+  'reviewed_by_name', 'reviewed_at', 'completed_at', 'locale'
 ]);
 
 function createPgRepository(db) {
   return {
     async insert(row) {
       const r = await db.query(`
-        INSERT INTO ai_reports (company_id, created_by, definition_code, definition_version, question_set_version, params, use_sample, status, title)
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'queued', $8)
+        INSERT INTO ai_reports (company_id, created_by, definition_code, definition_version, question_set_version, params, use_sample, locale, status, title)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 'queued', $9)
         RETURNING ${LIGHT_COLUMNS}`,
-      [row.company_id, row.created_by, row.definition_code, row.definition_version, row.question_set_version, JSON.stringify(row.params || {}), Boolean(row.use_sample), row.title]);
+      [row.company_id, row.created_by, row.definition_code, row.definition_version, row.question_set_version, JSON.stringify(row.params || {}), Boolean(row.use_sample), row.locale || 'vi', row.title]);
       return r.rows[0];
     },
     async update(id, companyId, patch) {
@@ -49,12 +49,13 @@ function createPgRepository(db) {
       const r = await db.query(`SELECT ${LIGHT_COLUMNS} FROM ai_reports WHERE company_id = $1 ORDER BY created_at DESC LIMIT $2`, [companyId, limit]);
       return r.rows;
     },
-    async findReusable(companyId, code, snapshotSha256, questionSetVersion, excludeId) {
+    async findReusable(companyId, code, snapshotSha256, questionSetVersion, excludeId, locale = 'vi') {
       const r = await db.query(`
         SELECT assessment, guard_result, ai_provider, ai_model, prompt_sha256 FROM ai_reports
         WHERE company_id = $1 AND definition_code = $2 AND snapshot_sha256 = $3 AND question_set_version = $4
-          AND id <> $5 AND status = 'completed' AND assessment IS NOT NULL
-        ORDER BY completed_at DESC LIMIT 1`, [companyId, code, snapshotSha256, questionSetVersion, excludeId]);
+          AND COALESCE(locale, 'vi') = $5
+          AND id <> $6 AND status = 'completed' AND assessment IS NOT NULL
+        ORDER BY completed_at DESC LIMIT 1`, [companyId, code, snapshotSha256, questionSetVersion, locale || 'vi', excludeId]);
       return r.rows[0] || null;
     }
   };
@@ -76,7 +77,7 @@ function createMemoryRepository() {
       seq += 1;
       const id = crypto.randomUUID();
       const now = new Date(Date.UTC(2026, 11, 4, 10, 0, seq)).toISOString();
-      const full = { id, status: 'queued', created_at: now, updated_at: now, completed_at: null, xlsx: null, pdf: null, snapshot: null, assessment: null, ...row };
+      const full = { id, status: 'queued', locale: 'vi', created_at: now, updated_at: now, completed_at: null, xlsx: null, pdf: null, snapshot: null, assessment: null, ...row };
       rows.set(id, full);
       statusHistory.set(id, ['queued']);
       return light(full);
@@ -102,9 +103,11 @@ function createMemoryRepository() {
     async list(companyId, limit = 50) {
       return [...rows.values()].filter((r) => r.company_id === companyId).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit).map(light);
     },
-    async findReusable(companyId, code, snapshotSha256, questionSetVersion, excludeId) {
+    async findReusable(companyId, code, snapshotSha256, questionSetVersion, excludeId, locale = 'vi') {
+      const targetLocale = locale || 'vi';
       return [...rows.values()].find((r) => r.company_id === companyId && r.definition_code === code && r.snapshot_sha256 === snapshotSha256
-        && r.question_set_version === questionSetVersion && r.id !== excludeId && r.status === 'completed' && r.assessment) || null;
+        && r.question_set_version === questionSetVersion && (r.locale || 'vi') === targetLocale
+        && r.id !== excludeId && r.status === 'completed' && r.assessment) || null;
     }
   };
 }

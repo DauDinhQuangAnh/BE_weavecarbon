@@ -10,13 +10,23 @@ const BANNED_PHRASES = [
 // Các cụm này được phép khi đi sau từ phủ định (vd. "chưa chắc chắn", "chưa được chứng nhận").
 const NEGATABLE = new Set(['chắc chắn', 'được chứng nhận', 'đảm bảo']);
 const NEGATIONS = ['chưa ', 'không ', 'chưa được ', 'không được ', 'để '];
+
+// Danh sách cụm từ cấm tương đương cho báo cáo tiếng Anh (Wave A — không nới lỏng Guard).
+const BANNED_PHRASES_EN = [
+  'compliant', 'certified', 'verified', 'audited', 'carbon neutral',
+  'net zero', 'zero emission', 'eco-friendly', 'guaranteed', 'assured'
+];
+const NEGATABLE_EN = new Set(['compliant', 'certified', 'verified', 'audited', 'guaranteed', 'assured']);
+const NEGATIONS_EN = ['not ', 'not yet ', 'not independently ', 'un', 'no ', 'without ', 'non-', 'to be ', 'never '];
+
 const MAX_CONCLUSION_WORDS = 25;
 const MAX_ANSWER_WORDS = 120;
 const MAX_RECOMMENDATIONS = 5;
 const STATUSES = ['ok', 'watch', 'risk', 'missing'];
 const CONFIDENCES = ['high', 'medium', 'low'];
-const UNIT_PATTERN = /^\s*(%|t\s?co₂e|t\s?co2e|kg\s?co₂e|kg\s?co2e|kgco|tco|kg|tấn|mwh|kwh|lít|điểm|mục|nguồn|sản phẩm|sp|đ)/i;
+const UNIT_PATTERN = /^\s*(%|t\s?co₂e|t\s?co2e|kg\s?co₂e|kg\s?co2e|kgco|tco|kg|tấn|tonnes?|tons?|mwh|kwh|lít|liters?|litres?|điểm|points?|mục|items?|nguồn|sources?|sản phẩm|products?|sp|đ)/i;
 const REMOVED_TEXT = 'Không tạo được nhận định tự động cho câu này.';
+const REMOVED_TEXT_EN = 'Unable to generate an automated assessment for this question.';
 
 function words(text) {
   return String(text || '').trim().split(/\s+/).filter(Boolean).length;
@@ -72,16 +82,31 @@ function unknownNumbers(text, allowed) {
   return bad;
 }
 
-function bannedPhrase(text) {
-  const lower = String(text || '').toLowerCase();
-  for (const phrase of BANNED_PHRASES) {
+function findBannedInList(lower, phrases, negatable, negations, wordBoundary = false) {
+  for (const phrase of phrases) {
     let index = lower.indexOf(phrase);
     while (index !== -1) {
-      const prefix = lower.slice(Math.max(0, index - 12), index);
-      const negated = NEGATABLE.has(phrase) && NEGATIONS.some((n) => prefix.endsWith(n));
-      if (!negated) return phrase;
+      const beforeChar = index > 0 ? lower[index - 1] : ' ';
+      const afterChar = lower[index + phrase.length] || ' ';
+      const boundaryOk = !wordBoundary || (!/[a-z]/.test(beforeChar) && !/[a-z]/.test(afterChar));
+      if (boundaryOk) {
+        const prefix = lower.slice(Math.max(0, index - 22), index);
+        const negated = negatable.has(phrase) && negations.some((n) => prefix.endsWith(n));
+        if (!negated) return phrase;
+      }
       index = lower.indexOf(phrase, index + phrase.length);
     }
+  }
+  return null;
+}
+
+function bannedPhrase(text, locale = 'vi') {
+  const lower = String(text || '').toLowerCase();
+  const viHit = findBannedInList(lower, BANNED_PHRASES, NEGATABLE, NEGATIONS, false);
+  if (viHit) return viHit;
+  if (locale === 'en') {
+    const enHit = findBannedInList(lower, BANNED_PHRASES_EN, NEGATABLE_EN, NEGATIONS_EN, true);
+    if (enHit) return enHit;
   }
   return null;
 }
@@ -111,11 +136,11 @@ function allowedRefs(dataPack) {
   return refs;
 }
 
-function textViolation(text, allowed) {
-  const phrase = bannedPhrase(text);
-  if (phrase) return `dùng cụm bị cấm "${phrase}"`;
+function textViolation(text, allowed, locale = 'vi') {
+  const phrase = bannedPhrase(text, locale);
+  if (phrase) return locale === 'en' ? `uses banned phrase "${phrase}"` : `dùng cụm bị cấm "${phrase}"`;
   const numbers = unknownNumbers(text, allowed);
-  if (numbers.length) return `số không có trong gói số liệu: ${numbers.join(', ')}`;
+  if (numbers.length) return locale === 'en' ? `numbers absent from data pack: ${numbers.join(', ')}` : `số không có trong gói số liệu: ${numbers.join(', ')}`;
   return null;
 }
 
@@ -131,14 +156,14 @@ function evidenceRef(ref) {
   return refs.length ? refs.join(', ') : null;
 }
 
-function checkAnswer(answer, allowed, known) {
+function checkAnswer(answer, allowed, known, locale = 'vi') {
   if (words(answer.conclusion) > MAX_CONCLUSION_WORDS) return `kết luận dài hơn ${MAX_CONCLUSION_WORDS} từ`;
   const evidence = Array.isArray(answer.evidence) ? answer.evidence : [];
   const actions = Array.isArray(answer.actions) ? answer.actions : [];
   const allText = [answer.conclusion, ...evidence.map((e) => e.text), ...actions];
   if (words(allText.join(' ')) > MAX_ANSWER_WORDS) return `câu trả lời dài hơn ${MAX_ANSWER_WORDS} từ`;
   for (const text of allText) {
-    const v = textViolation(text, allowed);
+    const v = textViolation(text, allowed, locale);
     if (v) return v;
   }
   return refsViolation(evidence.map((e) => e.ref), known);
@@ -151,27 +176,35 @@ function pick(value, options, fallback) {
 /**
  * @returns {{assessment:object, removed:{questionId:string,reason:string}[], removedRatio:number, ok:boolean}}
  */
-function guardAssessment(definition, dataPack, raw) {
+function guardAssessment(definition, dataPack, raw, { locale = 'vi' } = {}) {
+  const lang = locale === 'en' ? 'en' : 'vi';
+  const removedText = lang === 'en' ? REMOVED_TEXT_EN : REMOVED_TEXT;
   const allowed = collectAllowedNumbers(dataPack);
   const known = allowedRefs(dataPack);
   const rawAnswers = Array.isArray(raw?.answers) ? raw.answers : [];
   const removed = [];
   const cannotAnswer = (Array.isArray(raw?.cannot_answer) ? raw.cannot_answer : [])
-    .filter((c) => definition.questions.some((q) => q.id === c.question_id) && !textViolation(`${c.missing} ${c.how_to_fix}`, allowed))
+    .filter((c) => definition.questions.some((q) => q.id === c.question_id) && !textViolation(`${c.missing} ${c.how_to_fix}`, allowed, lang))
     .map((c) => ({ question_id: c.question_id, missing: String(c.missing || ''), how_to_fix: String(c.how_to_fix || '') }));
 
   const answers = definition.questions.map((q) => {
     const a = rawAnswers.find((x) => x && x.question_id === q.id);
     if (!a) {
       if (!cannotAnswer.some((c) => c.question_id === q.id)) {
-        cannotAnswer.push({ question_id: q.id, missing: 'AI không trả lời câu này.', how_to_fix: 'Bấm "Tạo lại đánh giá".' });
+        cannotAnswer.push(lang === 'en'
+          ? { question_id: q.id, missing: 'AI did not answer this question.', how_to_fix: 'Click "Re-run assessment".' }
+          : { question_id: q.id, missing: 'AI không trả lời câu này.', how_to_fix: 'Bấm "Tạo lại đánh giá".' });
       }
-      return { question_id: q.id, question: q.text, conclusion: 'Chưa đủ dữ liệu để kết luận.', evidence: [], actions: [], confidence: 'low', status: 'missing', unanswered: true };
+      return {
+        question_id: q.id, question: q.text,
+        conclusion: lang === 'en' ? 'Insufficient data to conclude.' : 'Chưa đủ dữ liệu để kết luận.',
+        evidence: [], actions: [], confidence: 'low', status: 'missing', unanswered: true
+      };
     }
-    const violation = checkAnswer(a, allowed, known);
+    const violation = checkAnswer(a, allowed, known, lang);
     if (violation) {
       removed.push({ questionId: q.id, reason: violation });
-      return { question_id: q.id, question: q.text, conclusion: REMOVED_TEXT, evidence: [], actions: [], confidence: 'low', status: 'missing', removed: true };
+      return { question_id: q.id, question: q.text, conclusion: removedText, evidence: [], actions: [], confidence: 'low', status: 'missing', removed: true };
     }
     return {
       question_id: q.id, question: q.text, conclusion: String(a.conclusion || ''),
@@ -182,17 +215,17 @@ function guardAssessment(definition, dataPack, raw) {
   });
 
   const summary = (Array.isArray(raw?.summary) ? raw.summary : [])
-    .filter((s) => s && !textViolation(s.statement, allowed) && !refsViolation(s.refs, known) && words(s.statement) <= MAX_CONCLUSION_WORDS + 10)
+    .filter((s) => s && !textViolation(s.statement, allowed, lang) && !refsViolation(s.refs, known) && words(s.statement) <= MAX_CONCLUSION_WORDS + 10)
     .slice(0, 5)
     .map((s) => ({ statement: String(s.statement), status: pick(s.status, STATUSES, 'watch'), refs: expandRefs(s.refs || []) }));
   const recommendations = (Array.isArray(raw?.recommendations) ? raw.recommendations : [])
-    .filter((r) => r && !textViolation(`${r.title} ${r.why}`, allowed) && !refsViolation(r.refs, known))
+    .filter((r) => r && !textViolation(`${r.title} ${r.why}`, allowed, lang) && !refsViolation(r.refs, known))
     .slice(0, MAX_RECOMMENDATIONS)
     .map((r) => ({
       title: String(r.title || ''), why: String(r.why || ''), impact: pick(r.impact, CONFIDENCES, 'medium'),
       effort: pick(r.effort, CONFIDENCES, 'medium'), horizon: pick(r.horizon, ['30d', 'quarter', 'year'], '30d'), refs: expandRefs(r.refs || [])
     }));
-  const notes = (Array.isArray(raw?.data_quality_notes) ? raw.data_quality_notes : []).map(String).filter((n) => !textViolation(n, allowed)).slice(0, 5);
+  const notes = (Array.isArray(raw?.data_quality_notes) ? raw.data_quality_notes : []).map(String).filter((n) => !textViolation(n, allowed, lang)).slice(0, 5);
 
   const unanswered = answers.filter((a) => a.unanswered).length;
   const removedRatio = definition.questions.length ? (removed.length + unanswered) / definition.questions.length : 0;
@@ -204,4 +237,4 @@ function guardAssessment(definition, dataPack, raw) {
   };
 }
 
-module.exports = { guardAssessment, expandRefs, SPECIAL_REFS, BANNED_PHRASES, unknownNumbers, bannedPhrase, REMOVED_TEXT };
+module.exports = { guardAssessment, expandRefs, SPECIAL_REFS, BANNED_PHRASES, BANNED_PHRASES_EN, unknownNumbers, bannedPhrase, REMOVED_TEXT, REMOVED_TEXT_EN };

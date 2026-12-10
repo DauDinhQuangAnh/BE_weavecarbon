@@ -8,6 +8,7 @@
  */
 const path = require('path');
 const PDFDocument = require('pdfkit');
+const { UI_EN } = require('./i18n/en');
 
 const FONT_DIR = path.join(__dirname, '..', '..', '..', 'assets', 'fonts');
 const F = 'VN';
@@ -30,6 +31,7 @@ const STATUS = {
 const LEVEL = { high: 'Cao', medium: 'Trung bình', low: 'Thấp' };
 const HORIZON = { '30d': 'Trong 30 ngày', quarter: 'Trong quý', year: 'Trong năm' };
 const BANNER = 'Đánh giá do AI tạo — chưa được xác minh độc lập';
+const BANNER_EN = UI_EN.banner;
 const BAR_COLORS = [C.green, C.olive, C.leaf, C.lime, '#A9CF6A', C.pale, '#7FA88F', '#B9CDBF'];
 const NUMBER_COLORS = [C.green, C.olive, C.leaf, '#4F7A2A', '#6B8F3A'];
 
@@ -41,17 +43,17 @@ const CONTENT_TOP = 62;
 const CONTENT_BOTTOM = PAGE_H - 52;
 const LEAF = 'M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z';
 
-function fmt(value, digits) {
+function fmt(value, digits, locale = 'vi') {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
   const n = Number(value);
   const d = digits !== undefined ? digits : (Math.abs(n) >= 100 ? 1 : 2);
-  return n.toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  return n.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 }
 
-function fmtDate(value) {
+function fmtDate(value, locale = 'vi') {
   if (!value) return '—';
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString(locale === 'en' ? 'en-US' : 'vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
 /** "2026-12-10" → "10/12/2026"; giữ nguyên chuỗi khác. */
@@ -65,16 +67,38 @@ function asciiSlug(text) {
     .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-function changeText(k) {
+function changeText(k, locale = 'vi') {
   if (k.changePct === null || k.changePct === undefined || !Number.isFinite(Number(k.changePct))) return null;
-  return `${Number(k.changePct) >= 0 ? 'Tăng' : 'Giảm'} ${fmt(Math.abs(k.changePct), 1)}%`;
+  const up = locale === 'en' ? UI_EN.changeUp : 'Tăng';
+  const down = locale === 'en' ? UI_EN.changeDown : 'Giảm';
+  return `${Number(k.changePct) >= 0 ? up : down} ${fmt(Math.abs(k.changePct), 1, locale)}%`;
 }
 
 class Layout {
-  constructor(doc, snapshot) {
+  constructor(doc, snapshot, locale = 'vi') {
     this.doc = doc;
     this.meta = snapshot.meta;
+    this.locale = locale === 'en' ? 'en' : 'vi';
+    this.en = this.locale === 'en';
     this.headerPages = new Set();
+  }
+
+  fmt(value, digits) {
+    return fmt(value, digits, this.locale);
+  }
+
+  statusMeta(status) {
+    const base = STATUS[status] || STATUS.missing;
+    if (!this.en) return base;
+    return { ...base, label: UI_EN.status[status] || UI_EN.status.missing };
+  }
+
+  levelLabel(lv) {
+    return (this.en ? UI_EN.level[lv] : LEVEL[lv]) || '—';
+  }
+
+  horizonLabel(h) {
+    return (this.en ? UI_EN.horizon[h] : HORIZON[h]) || h || '—';
   }
 
   logo(x, y, size) {
@@ -137,7 +161,7 @@ class Layout {
   }
 
   chip(status, x, y) {
-    const s = STATUS[status] || STATUS.missing;
+    const s = this.statusMeta(status);
     const { doc } = this;
     doc.font(FB).fontSize(9);
     const w = doc.widthOfString(s.label) + 12;
@@ -179,7 +203,7 @@ class Layout {
     const shown = rows.slice(0, maxRows);
     if (!shown.length) {
       doc.y += 4;
-      this.para('Không có dữ liệu cho mục này.', { size: 9, color: C.muted });
+      this.para(this.en ? 'No records available for this section.' : 'Không có dữ liệu cho mục này.', { size: 9, color: C.muted });
       return;
     }
     shown.forEach((row, index) => {
@@ -207,7 +231,7 @@ class Layout {
     doc.x = M;
     if (rows.length > maxRows) {
       doc.y += 3;
-      this.para(`… và ${rows.length - maxRows} dòng khác (xem file XLSX).`, { size: 9, color: C.muted });
+      this.para(this.en ? `… and ${rows.length - maxRows} more rows (see XLSX file).` : `… và ${rows.length - maxRows} dòng khác (xem file XLSX).`, { size: 9, color: C.muted });
     }
     doc.y += 10;
   }
@@ -298,13 +322,13 @@ class Layout {
 
 // ── Bìa ──────────────────────────────────────────────────────────────
 function cover(l, definition, snapshot, meta) {
-  const { doc } = l;
+  const { doc, en, locale } = l;
   const sm = snapshot.meta;
   doc.addPage();
   l.logo(M, 26, 22.5);
   doc.font(FB).fontSize(15).fillColor(C.green).text('WeaveCarbon', M + 30, 29.5, { lineBreak: false });
   doc.font(FB).fontSize(9.75).fillColor(C.text2).text(sm.companyName || '', M + 190, 26, { width: CW - 190, align: 'right', lineBreak: false, ellipsis: true });
-  if (sm.isSample) doc.font(F).fontSize(9).fillColor(C.muted).text('DEMO · dữ liệu mẫu, không phải số liệu thật', M + 190, 40, { width: CW - 190, align: 'right', lineBreak: false });
+  if (sm.isSample) doc.font(F).fontSize(9).fillColor(C.muted).text(en ? UI_EN.demoBanner : 'DEMO · dữ liệu mẫu, không phải số liệu thật', M + 190, 40, { width: CW - 190, align: 'right', lineBreak: false });
 
   const [k0, k1, k2] = snapshot.kpis;
   const bandTop = 70;
@@ -318,7 +342,7 @@ function cover(l, definition, snapshot, meta) {
   doc.rect(0, bandTop, PAGE_W, bandH).fill(C.green);
 
   let y = bandTop + pad;
-  const chipText = `${definition.code} · BÁO CÁO AI`;
+  const chipText = `${definition.code} · ${en ? UI_EN.aiReportBadge : 'BÁO CÁO AI'}`;
   doc.font(FB).fontSize(9);
   const chipW = doc.widthOfString(chipText, { characterSpacing: 0.9 }) + 20;
   doc.save().lineWidth(0.75).strokeOpacity(0.55).roundedRect(M, y, chipW, 20, 10).stroke('#FFFFFF').restore();
@@ -335,19 +359,21 @@ function cover(l, definition, snapshot, meta) {
     const rightW = 190;
     const leftW = CW - rightW - 20;
     doc.font(F).fontSize(10.5).fillColor(C.onGreen).text(k0.label, M, y, { width: leftW, lineBreak: false, ellipsis: true });
-    const valueText = fmt(k0.value, k0.digits);
+    const valueText = fmt(k0.value, k0.digits, locale);
     doc.font(FB).fontSize(46);
     const vw = doc.widthOfString(valueText);
     doc.fillColor('#FFFFFF').text(valueText, M, y + 14, { lineBreak: false });
     doc.font(FB).fontSize(16).fillColor('#FFFFFF').text(k0.unit || '', M + vw + 8, y + 38, { width: leftW - vw - 8, lineBreak: false, ellipsis: true });
-    const ch = changeText(k0);
-    const changeLine = ch ? `${ch} so với ${sm.previousPeriodLabel || 'kỳ trước'}` : (STATUS[k0.status] || STATUS.missing).label;
+    const ch = changeText(k0, locale);
+    const changeLine = ch
+      ? `${ch} ${en ? 'vs' : 'so với'} ${sm.previousPeriodLabel || (en ? 'prior period' : 'kỳ trước')}`
+      : l.statusMeta(k0.status).label;
     doc.font(F).fontSize(11).fillColor('#FFFFFF').text(changeLine, M, y + 72, { width: leftW, lineBreak: false, ellipsis: true });
     [k1, k2].filter(Boolean).forEach((k, i) => {
       const x = M + leftW + 20 + i * (rightW / 2);
       const w = rightW / 2 - 8;
       doc.font(F).fontSize(9).fillColor(C.onGreen).text(k.label, x, y + 14, { width: w, height: 24, ellipsis: true });
-      doc.font(FB).fontSize(19).fillColor('#FFFFFF').text(fmt(k.value, k.digits), x, y + 40, { width: w, lineBreak: false, ellipsis: true });
+      doc.font(FB).fontSize(19).fillColor('#FFFFFF').text(fmt(k.value, k.digits, locale), x, y + 40, { width: w, lineBreak: false, ellipsis: true });
       doc.font(F).fontSize(9).fillColor(C.onGreen).text(k.unit || '', x, y + 64, { width: w, lineBreak: false, ellipsis: true });
     });
   }
@@ -364,22 +390,23 @@ function cover(l, definition, snapshot, meta) {
   const colGap = 28;
   const ix = M + colW + colGap;
   const infoW = CW - colW - colGap;
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Báo cáo này gồm', M, y, { width: colW });
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Thông tin báo cáo', ix, y, { width: infoW });
+  doc.font(FB).fontSize(12).fillColor(C.green).text(en ? UI_EN.tocTitle : 'Báo cáo này gồm', M, y, { width: colW });
+  doc.font(FB).fontSize(12).fillColor(C.green).text(en ? UI_EN.metaTitle : 'Thông tin báo cáo', ix, y, { width: infoW });
   const tocTop = y + 24;
+  const fileLabel = en ? UI_EN.metaLabels.file : 'File đi kèm';
   const info = [
-    ['Doanh nghiệp', sm.companyName || '—'],
-    ['Phạm vi', sm.subjectLabel || '—'],
-    ['Kỳ báo cáo', sm.periodLabel || '—'],
-    ['Ngày tạo', fmtDate(meta.createdAt)],
-    ['File đi kèm', `${[definition.code, asciiSlug(sm.periodLabel), sm.isSample ? 'DEMO' : null].filter(Boolean).join('_')}.xlsx`]
+    [en ? UI_EN.metaLabels.company : 'Doanh nghiệp', sm.companyName || '—'],
+    [en ? UI_EN.metaLabels.scope : 'Phạm vi', sm.subjectLabel || '—'],
+    [en ? UI_EN.metaLabels.period : 'Kỳ báo cáo', sm.periodLabel || '—'],
+    [en ? UI_EN.metaLabels.created : 'Ngày tạo', fmtDate(meta.createdAt, locale)],
+    [fileLabel, `${[definition.code, asciiSlug(sm.periodLabel), sm.isSample ? 'DEMO' : null, en ? 'EN' : null].filter(Boolean).join('_')}.xlsx`]
   ];
   let iy = tocTop;
   const valueX = ix + 72;
   const valueW = infoW - 72;
   for (const [k, v] of info) {
     doc.font(F).fontSize(9.75).fillColor(C.muted).text(k, ix, iy, { width: 70, lineBreak: false });
-    if (k === 'File đi kèm') {
+    if (k === fileLabel) {
       // Tên file giữ trên 1 dòng: thu nhỏ chữ tới 8pt; vẫn dài thì ngắt ở dấu "_" chứ không ở "-" hay ".".
       let size = 9.75;
       while (size > 8 && doc.fontSize(size).widthOfString(v) > valueW) size -= 0.25;
@@ -401,18 +428,20 @@ function cover(l, definition, snapshot, meta) {
   const tocBottom = tocTop + 4 * 29;
   y = Math.max(iy, tocBottom) + 18;
 
-  doc.font(FB).fontSize(10).fillColor(C.body).text('Báo cáo này để làm gì', M, y, { width: CW });
+  doc.font(FB).fontSize(10).fillColor(C.body).text(en ? UI_EN.purposeTitle : 'Báo cáo này để làm gì', M, y, { width: CW });
   doc.font(F).fontSize(10).fillColor(C.text2).text(definition.purpose, M, doc.y + 3, { width: CW });
-  if (definition.audience) doc.font(F).fontSize(9.75).fillColor(C.muted).text(`Người đọc: ${definition.audience}`, M, doc.y + 3, { width: CW });
+  if (definition.audience) doc.font(F).fontSize(9.75).fillColor(C.muted).text(`${en ? UI_EN.audiencePrefix : 'Người đọc:'} ${definition.audience}`, M, doc.y + 3, { width: CW });
   y = doc.y + 18;
 
-  const noteText = 'Số liệu do hệ thống WeaveCarbon tính từ dữ liệu của doanh nghiệp; AI chỉ diễn giải. Không phải chứng nhận hay kết quả thẩm tra. Mọi con số trong báo cáo đều tra được trong file XLSX cùng tên.';
+  const noteText = en
+    ? UI_EN.disclaimerBody
+    : 'Số liệu do hệ thống WeaveCarbon tính từ dữ liệu của doanh nghiệp; AI chỉ diễn giải. Không phải chứng nhận hay kết quả thẩm tra. Mọi con số trong báo cáo đều tra được trong file XLSX cùng tên.';
   doc.font(F).fontSize(9.75);
   const noteH = doc.heightOfString(noteText, { width: CW - 44 }) + 15;
   doc.roundedRect(M, y, CW, noteH + 26, 6).fill(C.note);
   doc.circle(M + 21, y + 21, 6.5).lineWidth(1.4).stroke(C.green);
   doc.font(FB).fontSize(8).fillColor(C.green).text('i', M + 19.5, y + 16.5, { lineBreak: false });
-  doc.font(FB).fontSize(10).fillColor(C.body).text(BANNER, M + 36, y + 13, { width: CW - 50 });
+  doc.font(FB).fontSize(10).fillColor(C.body).text(en ? BANNER_EN : BANNER, M + 36, y + 13, { width: CW - 50 });
   doc.font(F).fontSize(9.75).fillColor(C.text2).text(noteText, M + 36, y + 28, { width: CW - 50 });
   return { tocTop, tocX: M, tocW: colW };
 }
@@ -434,11 +463,13 @@ function keepTogether(label) {
 
 // ── Tóm tắt ──────────────────────────────────────────────────────────
 function summaryPage(l, snapshot, assessment) {
-  const { doc } = l;
+  const { doc, en, locale } = l;
   l.newPage();
-  l.pageTitle('Tóm tắt');
-  l.h2('Bức tranh chung');
-  const items = assessment.summary.length ? assessment.summary : [{ statement: 'Chưa có nhận định tự động. Xem các chỉ số bên dưới và file XLSX.', status: 'missing', refs: [] }];
+  l.pageTitle(en ? UI_EN.summaryTitle : 'Tóm tắt');
+  l.h2(en ? UI_EN.bigPictureTitle : 'Bức tranh chung');
+  const items = assessment.summary.length
+    ? assessment.summary
+    : [{ statement: en ? 'No automated findings yet. See key indicators below and the XLSX workbook.' : 'Chưa có nhận định tự động. Xem các chỉ số bên dưới và file XLSX.', status: 'missing', refs: [] }];
   const textX = M + 74;
   const refW = 74;
   const textW = CW - 74 - refW - 8;
@@ -460,7 +491,7 @@ function summaryPage(l, snapshot, assessment) {
   });
   doc.y += 8;
 
-  l.h2('Chỉ số chính');
+  l.h2(en ? UI_EN.kpisTitle : 'Chỉ số chính');
   const perRow = 3;
   const gap = 9;
   const cw = (CW - gap * (perRow - 1)) / perRow;
@@ -470,11 +501,11 @@ function summaryPage(l, snapshot, assessment) {
     if (col === 0) l.ensure(ch + gap);
     const y = col === 0 ? doc.y : doc.y - ch - gap;
     const x = M + col * (cw + gap);
-    const s = STATUS[k.status] || STATUS.missing;
+    const s = l.statusMeta(k.status);
     const primary = i === 0;
     doc.roundedRect(x, y, cw, ch, 6).fill(primary ? C.green : C.card);
     doc.font(F).fontSize(9).fillColor(primary ? C.onGreen : C.title).text(keepTogether(k.label), x + 12, y + 10, { width: cw - 24, height: 24, ellipsis: true });
-    const value = fmt(k.value, k.digits);
+    const value = fmt(k.value, k.digits, locale);
     doc.font(FB).fontSize(21);
     const vw = doc.widthOfString(value);
     doc.fillColor(primary ? '#FFFFFF' : C.body).text(value, x + 12, y + 36, { lineBreak: false });
@@ -482,7 +513,7 @@ function summaryPage(l, snapshot, assessment) {
     const unit = k.unit || '';
     const unitFits = vw + 6 + doc.widthOfString(unit) <= cw - 24;
     if (unitFits && unit) doc.fillColor(primary ? '#FFFFFF' : C.title).text(unit, x + 12 + vw + 5, y + 45, { lineBreak: false });
-    const ct = changeText(k);
+    const ct = changeText(k, locale);
     const line = [unitFits ? null : unit, ct, s.label].filter(Boolean).join(' · ');
     doc.font(FB).fontSize(9).fillColor(primary ? '#FFFFFF' : s.color).text(line, x + 12, y + 65, { width: cw - 24, height: 24, ellipsis: true });
     doc.x = M;
@@ -490,10 +521,10 @@ function summaryPage(l, snapshot, assessment) {
   });
   doc.y += 10;
 
-  l.h2('Việc nên làm trước');
+  l.h2(en ? UI_EN.topActionsTitle : 'Việc nên làm trước');
   const recs = assessment.recommendations.slice(0, 3);
   if (!recs.length) {
-    l.para('Chưa có đề xuất tự động. Xem mục "Nên làm" trong từng câu trả lời.', { color: C.muted, size: 9.75 });
+    l.para(en ? 'No automated recommendations yet. See the "Action" box under each question.' : 'Chưa có đề xuất tự động. Xem mục "Nên làm" trong từng câu trả lời.', { color: C.muted, size: 9.75 });
     return;
   }
   recs.forEach((r, i) => {
@@ -504,7 +535,7 @@ function summaryPage(l, snapshot, assessment) {
     doc.circle(M + 9, y + 8, 9).fill(NUMBER_COLORS[i]);
     doc.font(FB).fontSize(9).fillColor('#FFFFFF').text(String(i + 1), M, y + 3.5, { width: 18, align: 'center', lineBreak: false });
     doc.font(FB).fontSize(10.5).fillColor(C.body).text(r.title, M + 26, y, { width: CW - 26 });
-    doc.font(F).fontSize(9).fillColor(C.title).text(`Tác động: ${LEVEL[r.impact] || '—'} · Công sức: ${LEVEL[r.effort] || '—'} · ${HORIZON[r.horizon] || r.horizon || ''}`, M + 26, doc.y + 2, { width: CW - 26 });
+    doc.font(F).fontSize(9).fillColor(C.title).text(`${en ? UI_EN.impactLabel : 'Tác động:'} ${l.levelLabel(r.impact)} · ${en ? UI_EN.effortLabel : 'Công sức:'} ${l.levelLabel(r.effort)} · ${l.horizonLabel(r.horizon)}`, M + 26, doc.y + 2, { width: CW - 26 });
     doc.y += 9;
   });
 }
@@ -777,7 +808,7 @@ function dividerPage(l, definition, { number, title, intro, items }) {
     doc.rect(x, bandH, PAGE_W * share, 6).fill(color);
     return x + PAGE_W * share;
   }, 0);
-  doc.font(FB).fontSize(12).fillColor(C.green).text('Trong phần này', M, bandH + 36, { width: CW });
+  doc.font(FB).fontSize(12).fillColor(C.green).text(l.en ? UI_EN.inThisSection : 'Trong phần này', M, bandH + 36, { width: CW });
   let y = doc.y + 6;
   items.forEach((text, i) => {
     doc.font(F).fontSize(10.5);
@@ -792,28 +823,29 @@ function dividerPage(l, definition, { number, title, intro, items }) {
 
 // ── Hỏi & đáp ────────────────────────────────────────────────────────
 function qaBlock(l, definition, assessment) {
-  const { doc } = l;
+  const { doc, en } = l;
   l.newPage();
-  l.pageTitle('Kết quả & nhận định');
+  l.pageTitle(en ? UI_EN.findingsChapter : 'Kết quả & nhận định');
+  const actionPrefix = en ? UI_EN.actionPrefix : 'Nên làm:';
   assessment.answers.forEach((a, index) => {
     const question = a.question || definition.questions.find((q) => q.id === a.question_id)?.text || a.question_id;
     doc.font(FB).fontSize(12.75);
     const qh = doc.heightOfString(question, { width: CW });
     // Giữ cả câu (tiêu đề, kết luận, dẫn chứng, ô "Nên làm") trên cùng một trang khi vừa một trang.
-    const actionsText = (a.actions || []).map((act) => `Nên làm: ${act}`).join('\n');
+    const actionsText = (a.actions || []).map((act) => `${actionPrefix} ${act}`).join('\n');
     const muted0 = a.removed || a.unanswered;
     const conclusionH = doc.font(muted0 ? F : FB).fontSize(11.25).heightOfString(a.conclusion || '', { width: CW }) + 6;
     const evidenceH = (a.evidence || []).reduce((t, e) => t + doc.font(F).fontSize(9.75).heightOfString(e.text, { width: CW - 96 }) + 4, 0);
     const actionsH = actionsText ? doc.font(F).fontSize(9.75).heightOfString(actionsText, { width: CW - 24 }) + 20 : 0;
     const whole = 14 + qh + 5 + 22 + conclusionH + evidenceH + actionsH;
     l.ensure(whole <= CONTENT_BOTTOM - CONTENT_TOP ? whole : qh + 90);
-    doc.font(FB).fontSize(9).fillColor(C.brown).text(`CÂU ${index + 1}`, M, doc.y, { characterSpacing: 0.6 });
+    doc.font(FB).fontSize(9).fillColor(C.brown).text(`${en ? UI_EN.questionPrefix : 'CÂU'} ${index + 1}`, M, doc.y, { characterSpacing: 0.6 });
     doc.y += 3;
     doc.font(FB).fontSize(12.75).fillColor(C.green).text(question, M, doc.y, { width: CW });
     doc.y += 5;
     const y = doc.y;
     const cw = l.chip(a.status, M, y);
-    doc.font(F).fontSize(9).fillColor(C.title).text(`Độ tin cậy: ${LEVEL[a.confidence] || 'Thấp'}`, M + cw + 8, y + 3, { lineBreak: false });
+    doc.font(F).fontSize(9).fillColor(C.title).text(`${en ? UI_EN.confidencePrefix : 'Độ tin cậy:'} ${l.levelLabel(a.confidence || 'low')}`, M + cw + 8, y + 3, { lineBreak: false });
     doc.x = M;
     doc.y = y + 22;
     const muted = a.removed || a.unanswered;
@@ -829,7 +861,7 @@ function qaBlock(l, definition, assessment) {
       doc.y = ey + h + 4;
     }
     if (a.actions?.length) {
-      const text = a.actions.map((act) => `Nên làm: ${act}`).join('\n');
+      const text = a.actions.map((act) => `${actionPrefix} ${act}`).join('\n');
       doc.font(F).fontSize(9.75);
       const h = doc.heightOfString(text, { width: CW - 24 });
       l.ensure(h + 22);
@@ -848,15 +880,15 @@ function qaBlock(l, definition, assessment) {
 
 // ── Đề xuất ──────────────────────────────────────────────────────────
 function recommendationsBlock(l, assessment) {
-  const { doc } = l;
+  const { doc, en } = l;
   l.newPage();
-  l.pageTitle('Đề xuất ưu tiên');
+  l.pageTitle(en ? UI_EN.recsTitle : 'Đề xuất ưu tiên');
   const recs = assessment.recommendations;
   if (!recs.length) {
-    l.para('Chưa có đề xuất tự động. Xem mục "Nên làm" trong từng câu trả lời.', { color: C.muted });
+    l.para(en ? 'No automated recommendations yet. See the "Action" box under each question.' : 'Chưa có đề xuất tự động. Xem mục "Nên làm" trong từng câu trả lời.', { color: C.muted });
     return;
   }
-  l.para('AI đề xuất từ chính số liệu của báo cáo, xếp theo tác động. Mỗi việc ghi rõ lý do và mã số liệu để kiểm tra lại.', { size: 10.5, color: C.text2, after: 12 });
+  l.para(en ? UI_EN.recsSubtitle : 'AI đề xuất từ chính số liệu của báo cáo, xếp theo tác động. Mỗi việc ghi rõ lý do và mã số liệu để kiểm tra lại.', { size: 10.5, color: C.text2, after: 12 });
   recs.forEach((r, i) => {
     const innerX = M + 50;
     const innerW = CW - 50 - 15;
@@ -878,9 +910,9 @@ function recommendationsBlock(l, assessment) {
     }
     let cx = innerX;
     const chips = [
-      { text: `Tác động: ${LEVEL[r.impact] || '—'}`, strong: r.impact === 'high' },
-      { text: `Công sức: ${LEVEL[r.effort] || '—'}` },
-      { text: HORIZON[r.horizon] || r.horizon || '—' }
+      { text: `${en ? UI_EN.impactLabel : 'Tác động:'} ${l.levelLabel(r.impact)}`, strong: r.impact === 'high' },
+      { text: `${en ? UI_EN.effortLabel : 'Công sức:'} ${l.levelLabel(r.effort)}` },
+      { text: l.horizonLabel(r.horizon) }
     ];
     for (const c of chips) {
       doc.font(c.strong ? FB : F).fontSize(9);
@@ -899,19 +931,19 @@ function recommendationsBlock(l, assessment) {
 
 /** Ma trận tác động × công sức: hàng trên = tác động cao, cột trái = ít công sức. */
 function priorityMatrix(l, recs) {
-  const { doc } = l;
+  const { doc, en } = l;
   const cellH = 64;
   l.ensure(2 * cellH + 50);
   doc.y += 8;
   const y = doc.y;
   const textW = 180;
-  doc.font(FB).fontSize(11.25).fillColor(C.green).text('Thứ tự ưu tiên', M, y, { width: textW });
-  doc.font(F).fontSize(9.75).fillColor(C.text2).text('Làm trước những việc tác động cao mà ít công sức (ô trên bên trái). Số trong ô là số thứ tự đề xuất ở trên.', M, doc.y + 5, { width: textW });
+  doc.font(FB).fontSize(11.25).fillColor(C.green).text(en ? UI_EN.priorityMatrixTitle : 'Thứ tự ưu tiên', M, y, { width: textW });
+  doc.font(F).fontSize(9.75).fillColor(C.text2).text(en ? UI_EN.priorityMatrixNote : 'Làm trước những việc tác động cao mà ít công sức (ô trên bên trái). Số trong ô là số thứ tự đề xuất ở trên.', M, doc.y + 5, { width: textW });
   const gx = M + textW + 24;
   const labelW = 58;
   const cellW = (M + CW - gx - labelW - 6) / 2;
   const fills = [['#E6F2EC', C.card], [C.card, '#FAFBFA']];
-  const rows = ['Tác động cao', 'Tác động vừa / thấp'];
+  const rows = en ? [UI_EN.highImpact, UI_EN.medLowImpact] : ['Tác động cao', 'Tác động vừa / thấp'];
   rows.forEach((label, r) => {
     const ry = y + r * (cellH + 3);
     doc.font(FB).fontSize(9).fillColor(C.title).text(label, gx, ry + cellH / 2 - 11, { width: labelW - 4 });
@@ -930,7 +962,7 @@ function priorityMatrix(l, recs) {
     });
   });
   const ly = y + 2 * cellH + 3 + 5;
-  ['Ít công sức', 'Nhiều công sức hơn'].forEach((label, c) => {
+  (en ? [UI_EN.lowEffort, UI_EN.moreEffort] : ['Ít công sức', 'Nhiều công sức hơn']).forEach((label, c) => {
     doc.font(FB).fontSize(9).fillColor(C.title).text(label, gx + labelW + c * (cellW + 3), ly, { width: cellW, align: 'center', lineBreak: false });
   });
   doc.x = M;
@@ -939,20 +971,20 @@ function priorityMatrix(l, recs) {
 
 // ── Chất lượng dữ liệu, phạm vi & phiên bản ──────────────────────────
 function qualityBlock(l, snapshot, assessment) {
-  const { doc } = l;
+  const { doc, en, locale } = l;
   l.newPage();
-  l.pageTitle('Chất lượng dữ liệu & phạm vi');
+  l.pageTitle(en ? UI_EN.qualityTitle : 'Chất lượng dữ liệu & phạm vi');
   const q = snapshot.quality;
   const facts = [];
-  if (q.l3PlusPct !== null && q.l3PlusPct !== undefined) facts.push(`${fmt(q.l3PlusPct, 1)}% dữ liệu đạt mức L3 trở lên`);
-  if (q.evidencePct !== null && q.evidencePct !== undefined) facts.push(`${fmt(q.evidencePct, 1)}% số liệu có chứng từ`);
-  if (q.verifiedPct !== null && q.verifiedPct !== undefined) facts.push(`${fmt(q.verifiedPct, 1)}% đã xác nhận hoặc đã duyệt`);
-  l.para(facts.length ? `${facts.join(', ')}.` : 'Chưa có đánh giá chất lượng dữ liệu.', { size: 11.25, bold: true, after: 12 });
+  if (q.l3PlusPct !== null && q.l3PlusPct !== undefined) facts.push(en ? `${fmt(q.l3PlusPct, 1, locale)}% at L3 or higher` : `${fmt(q.l3PlusPct, 1)}% dữ liệu đạt mức L3 trở lên`);
+  if (q.evidencePct !== null && q.evidencePct !== undefined) facts.push(en ? `${fmt(q.evidencePct, 1, locale)}% with supporting evidence` : `${fmt(q.evidencePct, 1)}% số liệu có chứng từ`);
+  if (q.verifiedPct !== null && q.verifiedPct !== undefined) facts.push(en ? `${fmt(q.verifiedPct, 1, locale)}% confirmed or approved` : `${fmt(q.verifiedPct, 1)}% đã xác nhận hoặc đã duyệt`);
+  l.para(facts.length ? `${facts.join(', ')}.` : (en ? UI_EN.noQualityLine : 'Chưa có đánh giá chất lượng dữ liệu.'), { size: 11.25, bold: true, after: 12 });
 
   const tiles = [
-    { label: 'Dữ liệu đạt mức L3 trở lên', v: q.l3PlusPct, color: C.green },
-    { label: 'Số liệu có chứng từ', v: q.evidencePct, color: C.olive },
-    { label: 'Đã xác nhận hoặc đã duyệt', v: q.verifiedPct, color: '#8A5A00' }
+    { label: en ? UI_EN.l3PlusLabel : 'Dữ liệu đạt mức L3 trở lên', v: q.l3PlusPct, color: C.green },
+    { label: en ? UI_EN.evidenceLabel : 'Số liệu có chứng từ', v: q.evidencePct, color: C.olive },
+    { label: en ? UI_EN.verifiedLabel : 'Đã xác nhận hoặc đã duyệt', v: q.verifiedPct, color: '#8A5A00' }
   ];
   const tw = (CW - 18) / 3;
   const th = 70;
@@ -962,34 +994,35 @@ function qualityBlock(l, snapshot, assessment) {
     const x = M + i * (tw + 9);
     doc.roundedRect(x, ty, tw, th, 6).fill(C.card);
     doc.font(F).fontSize(9).fillColor(C.title).text(t.label, x + 12, ty + 10, { width: tw - 24, lineBreak: false, ellipsis: true });
-    doc.font(FB).fontSize(19.5).fillColor(C.body).text(t.v === null || t.v === undefined ? '—' : `${fmt(t.v, 1)}%`, x + 12, ty + 26, { lineBreak: false });
+    doc.font(FB).fontSize(19.5).fillColor(C.body).text(t.v === null || t.v === undefined ? '—' : `${fmt(t.v, 1, locale)}%`, x + 12, ty + 26, { lineBreak: false });
     doc.roundedRect(x + 12, ty + 54, tw - 24, 4.5, 2).fill('#DCE6E0');
     const pct = Math.max(0, Math.min(100, Number(t.v) || 0));
     if (pct > 0) doc.roundedRect(x + 12, ty + 54, Math.max(4, ((tw - 24) * pct) / 100), 4.5, 2).fill(t.color);
   });
   doc.y = ty + th + 8;
   if (q.assessedItems) {
-    l.para(`Đã đánh giá ${q.assessedItems} nhóm dữ liệu: L1 ${q.levels.L1} · L2 ${q.levels.L2} · L3 ${q.levels.L3} · L4 ${q.levels.L4} · L5 ${q.levels.L5}.`, { size: 9, color: C.muted, after: 10 });
+    l.para(en ? UI_EN.assessedLine(q.assessedItems, q.levels) : `Đã đánh giá ${q.assessedItems} nhóm dữ liệu: L1 ${q.levels.L1} · L2 ${q.levels.L2} · L3 ${q.levels.L3} · L4 ${q.levels.L4} · L5 ${q.levels.L5}.`, { size: 9, color: C.muted, after: 10 });
   }
   doc.y += 6;
 
   if (q.gaps.length) {
-    l.h2('Khoảng trống cần bổ sung', { size: 11.25 });
-    const riskColor = (v) => (v === 'Cao' ? STATUS.risk.color : (v === 'Trung bình' ? STATUS.watch.color : C.body));
+    l.h2(en ? UI_EN.gapsTitle : 'Khoảng trống cần bổ sung', { size: 11.25 });
+    const riskColor = (v) => (['Cao', 'High'].includes(v) ? STATUS.risk.color : (['Trung bình', 'Medium'].includes(v) ? STATUS.watch.color : C.body));
+    const gh = en ? UI_EN.gapHeaders : { group: 'Khoảng trống', status: 'Trạng thái', risk: 'Ảnh hưởng', action: 'Việc cần làm', deadline: 'Hạn' };
     l.table([
-      { key: 'group', label: 'Khoảng trống', width: 3 }, { key: 'status', label: 'Trạng thái', width: 1.2 },
-      { key: 'risk', label: 'Ảnh hưởng', width: 1.2, bold: true, color: riskColor },
-      { key: 'action', label: 'Việc cần làm', width: 3 },
-      { key: 'deadline', label: 'Hạn', width: 1.3, align: 'right', format: (v) => (v ? fmtDay(v) : '—') }
+      { key: 'group', label: gh.group, width: 3 }, { key: 'status', label: gh.status, width: 1.2 },
+      { key: 'risk', label: gh.risk, width: 1.2, bold: true, color: riskColor },
+      { key: 'action', label: gh.action, width: 3 },
+      { key: 'deadline', label: gh.deadline, width: 1.3, align: 'right', format: (v) => (v ? fmtDay(v) : '—') }
     ], q.gaps, { maxRows: 10 });
   }
   if (assessment.cannot_answer.length) {
-    l.h2('Câu AI chưa trả lời được', { size: 11.25 });
+    l.h2(en ? UI_EN.cannotAnswerTitle : 'Câu AI chưa trả lời được', { size: 11.25 });
     for (const c of assessment.cannot_answer) l.bullet(`${c.question_id}: ${c.missing} ${c.how_to_fix}`.trim());
     doc.y += 6;
   }
   if (assessment.data_quality_notes.length) {
-    l.h2('Ghi chú về dữ liệu', { size: 11.25 });
+    l.h2(en ? UI_EN.qualityNotesTitle : 'Ghi chú về dữ liệu', { size: 11.25 });
     for (const n of assessment.data_quality_notes) l.bullet(n);
     doc.y += 6;
   }
@@ -1001,26 +1034,27 @@ function qualityBlock(l, snapshot, assessment) {
  */
 function referencesFor(definition, snapshot) {
   const pp = (snapshot?.sheets || []).find((s) => s.key === 'PP');
-  const fromSheet = pp ? pp.rows.filter((r) => r.item === 'Khung tham chiếu').map((r) => r.value).filter(Boolean) : [];
+  const fromSheet = pp ? pp.rows.filter((r) => ['Khung tham chiếu', 'Reference framework'].includes(r.item)).map((r) => r.value).filter(Boolean) : [];
   return fromSheet.length ? fromSheet : (definition.references || []);
 }
 
-function scopeGroups(definition) {
+function scopeGroups(definition, locale = 'vi') {
+  const en = locale === 'en';
   const never = (definition.never || []).map((n) => n.charAt(0).toLowerCase() + n.slice(1).replace(/\.$/, ''));
   return [
-    ['Phạm vi', definition.scopeNotes || []],
-    ['Khung tham chiếu', definition.references || []],
-    ['Báo cáo này không', never.length ? [`${never.join('; ')}.`] : []]
+    [en ? UI_EN.scopeLabel : 'Phạm vi', definition.scopeNotes || []],
+    [en ? UI_EN.refsLabel : 'Khung tham chiếu', definition.references || []],
+    [en ? UI_EN.neverLabel : 'Báo cáo này không', never.length ? [`${never.join('; ')}.`] : []]
   ].filter(([, list]) => list.length);
 }
 
 const SCOPE_LABEL_W = 104;
 
 /** Chiều cao phần phạm vi (cùng phép đo với scopeBlock) để giữ phạm vi + phiên bản trên cùng một trang. */
-function scopeHeight(doc, definition) {
+function scopeHeight(doc, definition, locale = 'vi') {
   const textW = CW - SCOPE_LABEL_W - 10;
   let h = 46;
-  for (const [, list] of scopeGroups(definition)) {
+  for (const [, list] of scopeGroups(definition, locale)) {
     for (const text of list) {
       doc.font(F).fontSize(9);
       h += doc.heightOfString(text, { width: textW }) + 5;
@@ -1031,9 +1065,10 @@ function scopeHeight(doc, definition) {
 }
 
 function scopeBlock(l, definition) {
-  const { doc } = l;
-  l.h2('Phạm vi & phương pháp', { size: 11.25 });
-  const groups = scopeGroups(definition);
+  const { doc, en, locale } = l;
+  l.h2(en ? UI_EN.scopeMethodTitle : 'Phạm vi & phương pháp', { size: 11.25 });
+  const groups = scopeGroups(definition, locale);
+  const neverLabel = en ? UI_EN.neverLabel : 'Báo cáo này không';
   const labelW = SCOPE_LABEL_W;
   const textW = CW - labelW - 10;
   for (const [label, list] of groups) {
@@ -1043,7 +1078,7 @@ function scopeBlock(l, definition) {
       l.ensure(h + 6);
       const y = doc.y;
       if (i === 0) doc.font(FB).fontSize(9).fillColor(C.body).text(label, M, y, { width: labelW });
-      doc.font(F).fontSize(9).fillColor(label === 'Báo cáo này không' ? C.text2 : C.body).text(text, M + labelW + 10, y, { width: textW });
+      doc.font(F).fontSize(9).fillColor(label === neverLabel ? C.text2 : C.body).text(text, M + labelW + 10, y, { width: textW });
       doc.y = y + h + 5;
     });
     doc.y += 3;
@@ -1051,15 +1086,20 @@ function scopeBlock(l, definition) {
   doc.y += 8;
 }
 
-function versionLayout(doc, definition, meta) {
-  const reviewed = meta.reviewedBy ? `${meta.reviewedBy} — ngày ${fmtDate(meta.reviewedAt)}` : '........................   Ngày: ...........';
+function versionLayout(doc, definition, meta, locale = 'vi') {
+  const en = locale === 'en';
+  const reviewed = meta.reviewedBy
+    ? `${meta.reviewedBy} — ${en ? '' : 'ngày '}${fmtDate(meta.reviewedAt, locale)}`
+    : (en ? '........................   Date: ...........' : '........................   Ngày: ...........');
   const items = [
-    ['Bộ câu hỏi', `${definition.code} · định nghĩa ${definition.version} · câu hỏi ${definition.questionSetVersion}`],
-    ['Mô hình đánh giá', `${meta.provider || '—'} · ${meta.model || '—'}`],
-    ['Ngày tạo', fmtDate(meta.createdAt)],
-    ['ID báo cáo', meta.reportId || '—'],
-    ['Mã kiểm tra số liệu (SHA-256)', meta.snapshotSha256 || '—'],
-    ['Đã xem bởi', reviewed]
+    [en ? UI_EN.questionSetLabel : 'Bộ câu hỏi', en
+      ? `${definition.code} · definition ${definition.version} · questions ${definition.questionSetVersion}`
+      : `${definition.code} · định nghĩa ${definition.version} · câu hỏi ${definition.questionSetVersion}`],
+    [en ? UI_EN.modelLabel : 'Mô hình đánh giá', `${meta.provider || '—'} · ${meta.model || '—'}`],
+    [en ? UI_EN.metaLabels.created : 'Ngày tạo', fmtDate(meta.createdAt, locale)],
+    [en ? UI_EN.reportIdLabel : 'ID báo cáo', meta.reportId || '—'],
+    [en ? UI_EN.shaLabel : 'Mã kiểm tra số liệu (SHA-256)', meta.snapshotSha256 || '—'],
+    [en ? UI_EN.reviewedByLabel : 'Đã xem bởi', reviewed]
   ];
   // Hai cột rộng để tên mô hình, mã báo cáo không bị ngắt giữa chừng.
   const cols = 2;
@@ -1076,10 +1116,10 @@ function versionLayout(doc, definition, meta) {
 }
 
 function versionBlock(l, definition, meta) {
-  const { doc } = l;
-  const { items, cols, gap, colW, starts, rowsH, boxH } = versionLayout(doc, definition, meta);
+  const { doc, en, locale } = l;
+  const { items, cols, gap, colW, starts, rowsH, boxH } = versionLayout(doc, definition, meta, locale);
   l.ensure(boxH + 24);
-  doc.font(FB).fontSize(11.25).fillColor(C.green).text('Thông tin phiên bản', M, doc.y, { width: CW });
+  doc.font(FB).fontSize(11.25).fillColor(C.green).text(en ? UI_EN.versionTitle : 'Thông tin phiên bản', M, doc.y, { width: CW });
   doc.y += 5;
   const y = doc.y;
   doc.roundedRect(M, y, CW, boxH, 6).fill(C.card);
@@ -1097,14 +1137,22 @@ function versionBlock(l, definition, meta) {
   doc.y = y + boxH + 10;
 }
 
-function footers(doc, definition, snapshot) {
+function footers(doc, definition, snapshot, { locale = 'vi', watermark = null } = {}) {
+  const en = locale === 'en';
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i += 1) {
     doc.switchToPage(i);
+    if (watermark) {
+      doc.save();
+      doc.translate(PAGE_W / 2, PAGE_H / 2).rotate(-35);
+      doc.fillOpacity(0.10).font(FB).fontSize(26).fillColor('#1A1A1A')
+        .text(String(watermark), -260, -16, { width: 520, align: 'center', lineBreak: false });
+      doc.restore();
+    }
     const y = PAGE_H - 31;
     doc.moveTo(M, y - 9).lineTo(PAGE_W - M, y - 9).lineWidth(0.75).strokeColor(C.rule).stroke();
     doc.font(F).fontSize(9).fillColor(C.muted);
-    doc.text(BANNER, M, y, { width: 260, lineBreak: false });
+    doc.text(en ? BANNER_EN : BANNER, M, y, { width: 260, lineBreak: false });
     doc.text(`${definition.code} · ${snapshot.meta.periodLabel || ''}${snapshot.meta.isSample ? ' · DEMO' : ''}`, M + 260, y, { width: CW - 260 - 44, align: 'right', lineBreak: false, ellipsis: true });
     doc.text(`${i + 1}/${range.count}`, PAGE_W - M - 40, y, { width: 40, align: 'right', lineBreak: false });
   }
@@ -1135,7 +1183,9 @@ function withGlyphFallbacks(doc) {
   return doc;
 }
 
-function renderPdf(definition, snapshot, assessment, meta) {
+function renderPdf(definition, snapshot, assessment, meta = {}) {
+  const locale = meta.locale === 'en' ? 'en' : 'vi';
+  const en = locale === 'en';
   return new Promise((resolve, reject) => {
     const doc = withGlyphFallbacks(new PDFDocument({ size: 'A4', autoFirstPage: false, margins: { top: 0, bottom: 0, left: M, right: M }, bufferPages: true, info: { Title: definition.title, Author: 'WeaveCarbon' } }));
     doc.registerFont(F, path.join(FONT_DIR, 'BeVietnamPro-Regular.ttf'));
@@ -1145,7 +1195,7 @@ function renderPdf(definition, snapshot, assessment, meta) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
     try {
-      const l = new Layout(doc, snapshot);
+      const l = new Layout(doc, snapshot, locale);
       const pageNo = () => doc.bufferedPageRange().count;
       const toc = cover(l, definition, snapshot, meta);
       // Mỗi phần bắt đầu ở trang mới: số trang trong mục lục = số trang hiện có + 1 ngay trước khi dựng phần đó.
@@ -1155,8 +1205,10 @@ function renderPdf(definition, snapshot, assessment, meta) {
       const dividerAt = pageNo() + 1;
       dividerPage(l, definition, {
         number: '02',
-        title: 'Kết quả & nhận định',
-        intro: `${definition.questions.length} câu hỏi cố định của ${definition.title.toLowerCase().startsWith('báo cáo') ? definition.title.toLowerCase() : `báo cáo ${definition.title}`}. Mỗi câu trả lời kèm mã dẫn chứng để tra lại trong file XLSX.`,
+        title: en ? UI_EN.findingsChapter : 'Kết quả & nhận định',
+        intro: en
+          ? UI_EN.findingsSubtitle(definition.questions.length, definition.title)
+          : `${definition.questions.length} câu hỏi cố định của ${definition.title.toLowerCase().startsWith('báo cáo') ? definition.title.toLowerCase() : `báo cáo ${definition.title}`}. Mỗi câu trả lời kèm mã dẫn chứng để tra lại trong file XLSX.`,
         items: definition.questions.map((q) => q.text)
       });
       qaBlock(l, definition, assessment);
@@ -1166,17 +1218,24 @@ function renderPdf(definition, snapshot, assessment, meta) {
       qualityBlock(l, snapshot, assessment);
       // Phạm vi và thông tin phiên bản là trang khép lại: không để khối phiên bản rơi một mình sang trang mới.
       const scoped = { ...definition, references: referencesFor(definition, snapshot) };
-      if (doc.y + scopeHeight(doc, scoped) + versionLayout(doc, definition, meta).height > CONTENT_BOTTOM) l.newPage();
+      if (doc.y + scopeHeight(doc, scoped, locale) + versionLayout(doc, definition, meta, locale).height > CONTENT_BOTTOM) l.newPage();
       scopeBlock(l, scoped);
       versionBlock(l, definition, meta);
       doc.switchToPage(0);
-      drawToc(doc, toc, [
-        ['Tóm tắt & số liệu chính', summaryAt],
-        ['Kết quả & nhận định', dividerAt],
-        ['Đề xuất ưu tiên', recsStart],
-        ['Chất lượng dữ liệu & phạm vi', qualityAt]
-      ]);
-      footers(doc, definition, snapshot);
+      drawToc(doc, toc, en
+        ? [
+            ['Summary & key metrics', summaryAt],
+            ['Findings & assessment', dividerAt],
+            ['Priority recommendations', recsStart],
+            ['Data quality & scope', qualityAt]
+          ]
+        : [
+            ['Tóm tắt & số liệu chính', summaryAt],
+            ['Kết quả & nhận định', dividerAt],
+            ['Đề xuất ưu tiên', recsStart],
+            ['Chất lượng dữ liệu & phạm vi', qualityAt]
+          ]);
+      footers(doc, definition, snapshot, { locale, watermark: meta.watermark || null });
       doc.end();
     } catch (error) {
       reject(error);
@@ -1184,4 +1243,4 @@ function renderPdf(definition, snapshot, assessment, meta) {
   });
 }
 
-module.exports = { renderPdf, BANNER, pdfSafe };
+module.exports = { renderPdf, BANNER, BANNER_EN, pdfSafe };

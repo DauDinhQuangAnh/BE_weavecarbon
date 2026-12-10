@@ -11,6 +11,9 @@ const { runAssessment, AiUnavailableError } = require('./provider');
 const { renderPdf } = require('./pdf');
 const { sha256Hex } = require('./hash');
 const { createPgRepository, createMemoryRepository } = require('./repository');
+const { normalizeLocale, localizeSnapshot } = require('./i18n/localize');
+const { buildReportPreview } = require('./preview');
+const { compareAiReports } = require('./compare');
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PDF_MIME = 'application/pdf';
@@ -134,6 +137,7 @@ function publicReport(row) {
     code: row.definition_code,
     title: row.title,
     status: row.status,
+    locale: row.locale || 'vi',
     params: row.params || {},
     useSample: Boolean(row.use_sample),
     periodLabel: row.period_label || null,
@@ -183,26 +187,28 @@ function createAiReportService({
     await queue.enqueueWithReceipt(task);
   }
 
-  async function renderAndStore(row, definition, snapshot, assessmentResult) {
+  async function renderAndStore(row, definition, snapshot, assessmentResult, { watermark = null } = {}) {
+    const locale = row.locale === 'en' ? 'en' : 'vi';
     const pdf = await renderPdf(definition, snapshot, assessmentResult.assessment, {
       reportId: row.id, snapshotSha256: row.snapshot_sha256, provider: assessmentResult.provider, model: assessmentResult.model,
-      createdAt: row.created_at, reviewedBy: row.reviewed_by_name, reviewedAt: row.reviewed_at
+      createdAt: row.created_at, reviewedBy: row.reviewed_by_name, reviewedAt: row.reviewed_at, locale, watermark
     });
     return { pdf, pdf_sha256: sha256Hex(pdf) };
   }
 
   async function assessPhase(row, definition, snapshot, { force = false } = {}) {
+    const locale = row.locale === 'en' ? 'en' : 'vi';
     await repository.update(row.id, row.company_id, { status: 'assessing' });
     const dataPack = buildDataPack(definition, snapshot);
     let result = null;
     if (!force) {
-      const reusable = await repository.findReusable(row.company_id, definition.code, row.snapshot_sha256, definition.questionSetVersion, row.id);
+      const reusable = await repository.findReusable(row.company_id, definition.code, row.snapshot_sha256, definition.questionSetVersion, row.id, locale);
       if (reusable) {
         result = { assessment: reusable.assessment, guard: reusable.guard_result, provider: reusable.ai_provider, model: reusable.ai_model, promptSha256: reusable.prompt_sha256 };
       }
     }
     try {
-      if (!result) result = await assessmentRunner({ definition, dataPack, provider: providerFor(row) });
+      if (!result) result = await assessmentRunner({ definition, dataPack, provider: providerFor(row), locale });
     } catch (error) {
       const unavailable = error instanceof AiUnavailableError;
       if (log && !unavailable) log.error({ err: error, reportId: row.id }, '[ai-reports] assessment failed');
@@ -230,10 +236,12 @@ function createAiReportService({
   }
 
   return {
-    listDefinitions: () => listDefinitions(),
+    listDefinitions: (locale = 'vi') => listDefinitions(locale),
 
-    async createReport(companyId, userId, { code, params, useSample } = {}) {
-      const definition = getDefinition(code);
+    async createReport(companyId, userId, { code, params, useSample, locale = 'vi' } = {}) {
+      const validLocale = normalizeLocale(locale);
+      if (!validLocale) return blocked('AI_REPORT_INVALID_LOCALE', 'Ngôn ngữ báo cáo không hợp lệ (chỉ hỗ trợ vi hoặc en).');
+      const definition = getDefinition(code, validLocale);
       if (!definition) return blocked('AI_REPORT_UNKNOWN', 'Loại báo cáo không tồn tại.');
       const normalized = normalizeParams(definition.code, params);
       if (normalized.error) return blocked('AI_REPORT_INVALID_PARAMS', normalized.error);
@@ -244,7 +252,8 @@ function createAiReportService({
       if (!gate.ok) return blocked(gate.code, gate.message);
       const row = await repository.insert({
         company_id: companyId, created_by: userId || null, definition_code: definition.code, definition_version: definition.version,
-        question_set_version: definition.questionSetVersion, params: normalized.value, use_sample: Boolean(useSample), title: definition.title
+        question_set_version: definition.questionSetVersion, params: normalized.value, use_sample: Boolean(useSample),
+        locale: validLocale, title: definition.title
       });
       await enqueue({ type: 'ai_report', reportId: row.id, companyId, phase: 'full', idempotencyKey: `ai_report:${row.id}:full` });
       return { report: publicReport(row) };
@@ -254,7 +263,8 @@ function createAiReportService({
     async runReport(reportId, companyId, { phase = 'full', force = phase === 'assess' } = {}) {
       const row = await repository.findById(reportId, companyId);
       if (!row) return;
-      const definition = getDefinition(row.definition_code);
+      const locale = row.locale === 'en' ? 'en' : 'vi';
+      const definition = getDefinition(row.definition_code, locale);
       if (phase === 'assess' && row.snapshot) {
         await assessPhase(row, definition, row.snapshot, { force });
         return;
@@ -266,9 +276,10 @@ function createAiReportService({
           await repository.update(row.id, companyId, { status: 'failed', error_code: loaded.code, error_message: loaded.message, completed_at: now() });
           return;
         }
-        const snapshot = buildSnapshot(definition.code, loaded.source, row.params || {});
+        const rawSnapshot = buildSnapshot(definition.code, loaded.source, row.params || {});
+        const snapshot = locale === 'en' ? localizeSnapshot(rawSnapshot, 'en') : rawSnapshot;
         const snapshotSha256 = sha256Hex(snapshot);
-        const xlsx = await buildWorkbook(definition, snapshot, { reportId: row.id, snapshotSha256 });
+        const xlsx = await buildWorkbook(definition, snapshot, { reportId: row.id, snapshotSha256, locale });
         const updated = await repository.update(row.id, companyId, {
           status: 'data_ready', snapshot, snapshot_sha256: snapshotSha256, xlsx, xlsx_sha256: sha256Hex(xlsx),
           period_label: snapshot.meta.periodLabel, subject_label: snapshot.meta.subjectLabel
@@ -299,7 +310,8 @@ function createAiReportService({
       const reviewedAt = now();
       const patch = { reviewed_by_name: clean, reviewed_at: reviewedAt };
       if (row.status === 'completed' && row.snapshot && row.assessment) {
-        const definition = getDefinition(row.definition_code);
+        const locale = row.locale === 'en' ? 'en' : 'vi';
+        const definition = getDefinition(row.definition_code, locale);
         Object.assign(patch, await renderAndStore({ ...row, reviewed_by_name: clean, reviewed_at: reviewedAt }, definition, row.snapshot, {
           assessment: row.assessment, provider: row.ai_provider, model: row.ai_model
         }));
@@ -316,13 +328,42 @@ function createAiReportService({
       return publicReport(await repository.findLight(reportId, companyId));
     },
 
-    async getFile(reportId, companyId, kind) {
+    async getFile(reportId, companyId, kind, { watermark = null } = {}) {
       if (!['xlsx', 'pdf'].includes(kind)) return null;
       const row = await repository.findById(reportId, companyId);
       if (!row || !row[kind]) return null;
-      const buffer = Buffer.isBuffer(row[kind]) ? row[kind] : Buffer.from(row[kind]);
-      const base = [row.definition_code, asciiSlug(row.period_label), row.use_sample ? 'DEMO' : null].filter(Boolean).join('_');
+      let buffer = Buffer.isBuffer(row[kind]) ? row[kind] : Buffer.from(row[kind]);
+      if (kind === 'pdf' && watermark && row.snapshot && row.assessment) {
+        const locale = row.locale === 'en' ? 'en' : 'vi';
+        const definition = getDefinition(row.definition_code, locale);
+        buffer = await renderPdf(definition, row.snapshot, row.assessment, {
+          reportId: row.id, snapshotSha256: row.snapshot_sha256, provider: row.ai_provider, model: row.ai_model,
+          createdAt: row.created_at, reviewedBy: row.reviewed_by_name, reviewedAt: row.reviewed_at, locale, watermark
+        });
+      }
+      const base = [row.definition_code, asciiSlug(row.period_label), row.use_sample ? 'DEMO' : null, row.locale === 'en' ? 'EN' : null].filter(Boolean).join('_');
       return { buffer, filename: `${base}.${kind}`, mime: kind === 'xlsx' ? XLSX_MIME : PDF_MIME };
+    },
+
+    async getPreview(reportId, companyId) {
+      const row = await repository.findById(reportId, companyId);
+      if (!row) return null;
+      const definition = getDefinition(row.definition_code, row.locale === 'en' ? 'en' : 'vi');
+      return buildReportPreview(row, definition);
+    },
+
+    async compareReports(companyId, baseId, targetId) {
+      if (!baseId || !targetId) return blocked('AI_REPORT_INVALID_PARAMS', 'Cần cung cấp cả baseId và targetId.');
+      if (baseId === targetId) return blocked('AI_REPORT_INVALID_PARAMS', 'Vui lòng chọn 2 báo cáo khác nhau để so sánh.');
+      const [base, target] = await Promise.all([repository.findById(baseId, companyId), repository.findById(targetId, companyId)]);
+      if (!base || !target) return null;
+      if (base.definition_code !== target.definition_code) {
+        return blocked('AI_REPORT_COMPARE_TYPE_MISMATCH', 'Chỉ có thể so sánh 2 báo cáo cùng loại (cùng mã BC-xx).');
+      }
+      if (!base.snapshot || !target.snapshot) {
+        return blocked('AI_REPORT_NOT_READY', 'Cả 2 báo cáo phải có dữ liệu hoàn chỉnh trước khi so sánh.');
+      }
+      return { comparison: compareAiReports(base, target) };
     },
 
     isTerminal: (status) => TERMINAL.has(status)

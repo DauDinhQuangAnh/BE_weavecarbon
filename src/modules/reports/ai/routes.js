@@ -2,6 +2,7 @@
 const express = require('express');
 const { asyncHandler, sendError, sendSuccess } = require('../../shared/http');
 const { publicDefinitions } = require('./definitions');
+const { normalizeLocale } = require('./i18n/localize');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,13 +24,27 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
     return handler(req, res);
   });
   const blockedResponse = (res, result) => {
-    const status = ['AI_REPORT_UNKNOWN', 'AI_REPORT_INVALID_PARAMS'].includes(result.code) ? 400
+    const status = ['AI_REPORT_UNKNOWN', 'AI_REPORT_INVALID_PARAMS', 'AI_REPORT_INVALID_LOCALE', 'AI_REPORT_COMPARE_TYPE_MISMATCH'].includes(result.code) ? 400
       : result.code === 'AI_REPORT_TOO_MANY_RUNNING' ? 429 : 422;
     return sendError(res, { status, code: result.code, message: result.message });
   };
 
   router.get('/definitions', asyncHandler(async (req, res) => {
-    return sendSuccess(res, { data: publicDefinitions() });
+    const locale = req.query.locale ? normalizeLocale(req.query.locale) : 'vi';
+    if (!locale) return sendError(res, { status: 400, code: 'AI_REPORT_INVALID_LOCALE', message: 'Ngôn ngữ không hợp lệ (vi hoặc en).' });
+    return sendSuccess(res, { data: publicDefinitions(locale) });
+  }));
+
+  router.get('/compare', asyncHandler(async (req, res) => {
+    const baseId = String(req.query.baseId || '').trim();
+    const targetId = String(req.query.targetId || '').trim();
+    if (!UUID.test(baseId) || !UUID.test(targetId)) {
+      return sendError(res, { status: 400, code: 'AI_REPORT_INVALID_PARAMS', message: 'baseId và targetId phải là UUID hợp lệ.' });
+    }
+    const result = await svc().compareReports(req.companyId, baseId, targetId);
+    if (!result) return notFound(res);
+    if (result.blocked) return blockedResponse(res, result);
+    return sendSuccess(res, { data: result.comparison });
   }));
 
   router.get('/', asyncHandler(async (req, res) => {
@@ -40,10 +55,16 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
   router.post('/', asyncHandler(async (req, res) => {
     const body = req.body || {};
     const result = await svc().createReport(req.companyId, req.userId, {
-      code: body.code, params: body.params, useSample: body.useSample === true || body.useSample === 'true'
+      code: body.code, params: body.params, useSample: body.useSample === true || body.useSample === 'true',
+      locale: body.locale !== undefined ? body.locale : 'vi'
     });
     if (result.blocked) return blockedResponse(res, result);
     return sendSuccess(res, { status: 202, data: result.report });
+  }));
+
+  router.get('/:id/preview', withId(async (req, res) => {
+    const preview = await svc().getPreview(req.params.id, req.companyId);
+    return preview ? sendSuccess(res, { data: preview }) : notFound(res);
   }));
 
   router.get('/:id', withId(async (req, res) => {
