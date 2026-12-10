@@ -17,15 +17,22 @@ function createAiReportsRouter({
   shareService = null,
   scheduleService = null,
   alertService = null,
-  workspaceService = null
+  workspaceService = null,
+  intakeService = null,
+  supplierPortalService = null,
+  smartImportService = null
 } = {}) {
   const router = express.Router();
   const svc = () => service || require('./service').getAiReportService();
   const waveB = () => require('./service').getWaveBServices();
+  const waveC = () => require('./service').getWaveCServices();
   const shares = () => shareService || waveB().shares;
   const schedules = () => scheduleService || waveB().schedules;
   const alerts = () => alertService || waveB().alerts;
   const workspace = () => workspaceService || waveB().workspace;
+  const intake = () => intakeService || waveC().intake;
+  const supplierPortal = () => supplierPortalService || waveC().supplierPortal;
+  const smartImport = () => smartImportService || waveC().smartImport;
 
   // ── Public (No-Auth) External Share Routes (MUST be mounted BEFORE authenticate) ──
   router.get('/public/shares/:token', asyncHandler(async (req, res) => {
@@ -62,6 +69,19 @@ function createAiReportsRouter({
     res.setHeader('Content-Disposition', `attachment; filename="${result.file.filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     return res.status(200).send(result.file.buffer);
+  }));
+
+  // ── Wave C Public Supplier Magic-Link Portal Routes (BEFORE authenticate) ──
+  router.get('/public/supplier-portal/:token', asyncHandler(async (req, res) => {
+    const result = await supplierPortal().getPublicPortal(req.params.token);
+    if (!result.ok) return sendError(res, { status: result.status, code: result.code, message: result.message });
+    return sendSuccess(res, { data: result.data });
+  }));
+
+  router.post('/public/supplier-portal/:token/submit', asyncHandler(async (req, res) => {
+    const result = await supplierPortal().submitPublic(req.params.token, req.body || {});
+    if (!result.ok) return sendError(res, { status: result.status, code: result.code, message: result.message });
+    return sendSuccess(res, { status: 201, data: result.submission });
   }));
 
   // ── Authenticated B2B Routes ──
@@ -161,6 +181,102 @@ function createAiReportsRouter({
 
   router.get('/workspace/search', asyncHandler(async (req, res) => {
     return sendSuccess(res, { data: await workspace().search(req.companyId, req.query.q || '') });
+  }));
+
+  // ── Wave C: OCR Document Intake (Strict Human-in-the-Loop) ──
+  router.get('/workspace/intake', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await intake().list(req.companyId) });
+  }));
+
+  router.post('/workspace/intake/extract', asyncHandler(async (req, res) => {
+    const result = await intake().extract(req.companyId, req.userId, req.body || {});
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { status: 201, data: result.draft });
+  }));
+
+  router.post('/workspace/intake/:draftId/confirm-promote', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.draftId || ''))) return sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
+    const result = await intake().confirmPromote(req.companyId, req.userId, req.params.draftId, req.body || {});
+    if (!result) return sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { data: result.draft });
+  }));
+
+  router.delete('/workspace/intake/:draftId', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.draftId || ''))) return sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
+    const result = await intake().discard(req.companyId, req.params.draftId);
+    return result ? sendSuccess(res, { data: result }) : sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
+  }));
+
+  // ── Wave C: Supplier Magic-Link Management & Review ──
+  router.get('/workspace/supplier-portal/tokens', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await supplierPortal().listTokens(req.companyId) });
+  }));
+
+  router.post('/workspace/supplier-portal/tokens', asyncHandler(async (req, res) => {
+    const result = await supplierPortal().createToken(req.companyId, req.userId, req.body || {});
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { status: 201, data: result.token });
+  }));
+
+  router.delete('/workspace/supplier-portal/tokens/:tokenId', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.tokenId || ''))) return sendError(res, { status: 404, code: 'SUPPLIER_TOKEN_NOT_FOUND', message: 'Không tìm thấy liên kết.' });
+    const revoked = await supplierPortal().revokeToken(req.companyId, req.params.tokenId);
+    return revoked ? sendSuccess(res, { data: revoked }) : sendError(res, { status: 404, code: 'SUPPLIER_TOKEN_NOT_FOUND', message: 'Không tìm thấy liên kết.' });
+  }));
+
+  router.get('/workspace/supplier-portal/submissions', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await supplierPortal().listSubmissions(req.companyId) });
+  }));
+
+  router.post('/workspace/supplier-portal/submissions/:submissionId/review', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.submissionId || ''))) return sendError(res, { status: 404, code: 'SUBMISSION_NOT_FOUND', message: 'Không tìm thấy phản hồi nhà cung cấp.' });
+    const result = await supplierPortal().reviewSubmission(req.companyId, req.userId, req.params.submissionId, req.body || {});
+    if (!result) return sendError(res, { status: 404, code: 'SUBMISSION_NOT_FOUND', message: 'Không tìm thấy phản hồi nhà cung cấp.' });
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { data: result.submission });
+  }));
+
+  // ── Wave C: Smart Excel/CSV Import ──
+  router.get('/workspace/smart-import/domains', asyncHandler(async (_req, res) => {
+    return sendSuccess(res, { data: smartImport().listDomains() });
+  }));
+
+  router.get('/workspace/smart-import/template/:domain', asyncHandler(async (req, res) => {
+    const file = await smartImport().getTemplate(req.params.domain);
+    if (!file) return sendError(res, { status: 400, code: 'SMART_IMPORT_INVALID_DOMAIN', message: 'Loại biểu mẫu không tồn tại.' });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    return res.status(200).send(file.buffer);
+  }));
+
+  router.post('/workspace/smart-import/validate', asyncHandler(async (req, res) => {
+    const result = await smartImport().validate(req.companyId, req.userId, req.body || {});
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { status: 201, data: result.job });
+  }));
+
+  router.get('/workspace/smart-import/jobs', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await smartImport().listJobs(req.companyId) });
+  }));
+
+  router.get('/workspace/smart-import/jobs/:jobId/error-file', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.jobId || ''))) return sendError(res, { status: 404, code: 'SMART_IMPORT_NOT_FOUND', message: 'Không tìm thấy phiên nhập.' });
+    const file = await smartImport().getErrorFile(req.companyId, req.params.jobId);
+    if (!file) return sendError(res, { status: 404, code: 'SMART_IMPORT_NOT_FOUND', message: 'Không tìm thấy phiên nhập.' });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    return res.status(200).send(file.buffer);
+  }));
+
+  router.post('/workspace/smart-import/jobs/:jobId/commit', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.jobId || ''))) return sendError(res, { status: 404, code: 'SMART_IMPORT_NOT_FOUND', message: 'Không tìm thấy phiên nhập.' });
+    const result = await smartImport().commit(req.companyId, req.userId, req.params.jobId, {
+      idempotencyKey: req.body?.idempotencyKey || req.headers['x-idempotency-key'] || null
+    });
+    if (!result) return sendError(res, { status: 404, code: 'SMART_IMPORT_NOT_FOUND', message: 'Không tìm thấy phiên nhập.' });
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { data: result });
   }));
 
   // ── Core AI Report Routes ──

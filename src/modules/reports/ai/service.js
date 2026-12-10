@@ -373,6 +373,7 @@ function createAiReportService({
 
 let defaultService = null;
 let defaultWaveB = null;
+let defaultWaveC = null;
 
 /** Dịch vụ dùng thật: repository Postgres + hàng đợi operational_jobs. */
 function getAiReportService() {
@@ -405,4 +406,19 @@ function getWaveBServices() {
   return defaultWaveB;
 }
 
-module.exports = { createAiReportService, createMemoryRepository, getAiReportService, getWaveBServices, normalizeParams, publicReport };
+function getWaveCServices() {
+  if (!defaultWaveC) {
+    const db = require('../../shared/database');
+    const { createIntakeService, createPgIntakeRepository } = require('./intakeService');
+    const { createSupplierPortalService, createPgSupplierPortalRepository } = require('./supplierPortalService');
+    const { createSmartImportService, createPgSmartImportRepository } = require('./smartImportService');
+    defaultWaveC = {
+      intake: createIntakeService({ repository: createPgIntakeRepository(db) }),
+      supplierPortal: createSupplierPortalService({ repository: createPgSupplierPortalRepository(db) }),
+      smartImport: createSmartImportService({ repository: createPgSmartImportRepository(db) })
+    };
+  }
+  return defaultWaveC;
+}
+
+module.exports = { createAiReportService, createMemoryRepository, getAiReportService, getWaveBServices, getWaveCServices, normalizeParams, publicReport };
