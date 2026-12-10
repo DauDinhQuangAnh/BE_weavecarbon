@@ -20,7 +20,8 @@ function createAiReportsRouter({
   workspaceService = null,
   intakeService = null,
   supplierPortalService = null,
-  smartImportService = null
+  smartImportService = null,
+  whatIfService = null
 } = {}) {
   const router = express.Router();
   const svc = () => service || require('./service').getAiReportService();
@@ -33,6 +34,7 @@ function createAiReportsRouter({
   const intake = () => intakeService || waveC().intake;
   const supplierPortal = () => supplierPortalService || waveC().supplierPortal;
   const smartImport = () => smartImportService || waveC().smartImport;
+  const whatIf = () => whatIfService || waveC().whatIf;
 
   // ── Public (No-Auth) External Share Routes (MUST be mounted BEFORE authenticate) ──
   router.get('/public/shares/:token', asyncHandler(async (req, res) => {
@@ -277,6 +279,22 @@ function createAiReportsRouter({
     if (!result) return sendError(res, { status: 404, code: 'SMART_IMPORT_NOT_FOUND', message: 'Không tìm thấy phiên nhập.' });
     if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
     return sendSuccess(res, { data: result });
+  }));
+
+  // ── Wave D: What-If Carbon Simulator ──
+  router.post('/workspace/simulations/what-if', asyncHandler(async (req, res) => {
+    const data = await whatIf().simulate(req.companyId, req.userId, req.body || {});
+    return sendSuccess(res, { data });
+  }));
+
+  router.get('/workspace/simulations', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await whatIf().list(req.companyId) });
+  }));
+
+  router.post('/workspace/simulations/:simId/save-as-scenario', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.simId || ''))) return sendError(res, { status: 404, code: 'SIMULATION_NOT_FOUND', message: 'Không tìm thấy bản mô phỏng.' });
+    const result = await whatIf().saveAsScenario(req.companyId, req.params.simId);
+    return result ? sendSuccess(res, { data: result }) : sendError(res, { status: 404, code: 'SIMULATION_NOT_FOUND', message: 'Không tìm thấy bản mô phỏng.' });
   }));
 
   // ── Core AI Report Routes ──

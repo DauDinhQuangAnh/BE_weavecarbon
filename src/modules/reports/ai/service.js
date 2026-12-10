@@ -412,10 +412,12 @@ function getWaveCServices() {
     const { createIntakeService, createPgIntakeRepository } = require('./intakeService');
     const { createSupplierPortalService, createPgSupplierPortalRepository } = require('./supplierPortalService');
     const { createSmartImportService, createPgSmartImportRepository } = require('./smartImportService');
+    const { createWhatIfService, createPgSimulationRepository } = require('./whatIfService');
     defaultWaveC = {
       intake: createIntakeService({ repository: createPgIntakeRepository(db) }),
       supplierPortal: createSupplierPortalService({ repository: createPgSupplierPortalRepository(db) }),
-      smartImport: createSmartImportService({ repository: createPgSmartImportRepository(db) })
+      smartImport: createSmartImportService({ repository: createPgSmartImportRepository(db) }),
+      whatIf: createWhatIfService({ repository: createPgSimulationRepository(db) })
     };
   }
   return defaultWaveC;
