@@ -1,4 +1,4 @@
-/** HTTP API cho Báo cáo AI: /api/ai-reports */
+/** HTTP API cho Báo cáo AI & Workspace Extensions: /api/ai-reports */
 const express = require('express');
 const { asyncHandler, sendError, sendSuccess } = require('../../shared/http');
 const { publicDefinitions } = require('./definitions');
@@ -11,9 +11,60 @@ function defaultMiddlewares() {
   return [authenticate, requireRole('b2b')];
 }
 
-function createAiReportsRouter({ service = null, middlewares = null } = {}) {
+function createAiReportsRouter({
+  service = null,
+  middlewares = null,
+  shareService = null,
+  scheduleService = null,
+  alertService = null,
+  workspaceService = null
+} = {}) {
   const router = express.Router();
   const svc = () => service || require('./service').getAiReportService();
+  const waveB = () => require('./service').getWaveBServices();
+  const shares = () => shareService || waveB().shares;
+  const schedules = () => scheduleService || waveB().schedules;
+  const alerts = () => alertService || waveB().alerts;
+  const workspace = () => workspaceService || waveB().workspace;
+
+  // ── Public (No-Auth) External Share Routes (MUST be mounted BEFORE authenticate) ──
+  router.get('/public/shares/:token', asyncHandler(async (req, res) => {
+    const accessToken = req.headers['x-share-access-token'] || req.query.accessToken || null;
+    const result = await shares().getPublicShare(req.params.token, {
+      accessToken: accessToken ? String(accessToken) : null,
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
+    });
+    if (!result.ok) return sendError(res, { status: result.status, code: result.code, message: result.message });
+    return sendSuccess(res, { data: result.data });
+  }));
+
+  router.post('/public/shares/:token/verify-pin', asyncHandler(async (req, res) => {
+    const pin = String(req.body?.pin || '').trim();
+    const result = await shares().verifyPin(req.params.token, pin, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
+    });
+    if (!result.ok) return sendError(res, { status: result.status, code: result.code, message: result.message });
+    return sendSuccess(res, { data: { accessToken: result.accessToken } });
+  }));
+
+  router.get('/public/shares/:token/download', asyncHandler(async (req, res) => {
+    const accessToken = req.headers['x-share-access-token'] || req.query.accessToken || null;
+    const format = String(req.query.format || 'pdf').toLowerCase();
+    const result = await shares().downloadPublicFile(req.params.token, format, {
+      accessToken: accessToken ? String(accessToken) : null,
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
+    });
+    if (!result.ok) return sendError(res, { status: result.status, code: result.code, message: result.message });
+    res.setHeader('Content-Type', result.file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${result.file.filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).send(result.file.buffer);
+  }));
+
+  // ── Authenticated B2B Routes ──
   for (const middleware of middlewares || defaultMiddlewares()) router.use(middleware);
   router.use((req, res, next) => (req.companyId ? next()
     : sendError(res, { status: 403, code: 'NO_COMPANY', message: 'Tài khoản chưa thuộc doanh nghiệp nào đang hoạt động.' })));
@@ -47,6 +98,72 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
     return sendSuccess(res, { data: result.comparison });
   }));
 
+  // ── Wave B: Auto Schedules ──
+  router.get('/schedules', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await schedules().list(req.companyId) });
+  }));
+
+  router.post('/schedules', asyncHandler(async (req, res) => {
+    const result = await schedules().create(req.companyId, req.userId, req.body || {});
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { status: 201, data: result.schedule });
+  }));
+
+  router.post('/schedules/run-due', asyncHandler(async (req, res) => {
+    const result = await schedules().runDue(req.companyId, req.userId);
+    return sendSuccess(res, { data: result });
+  }));
+
+  router.patch('/schedules/:scheduleId', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.scheduleId || ''))) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
+    const result = await schedules().update(req.companyId, req.params.scheduleId, req.body || {});
+    if (!result) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { data: result.schedule });
+  }));
+
+  router.delete('/schedules/:scheduleId', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.scheduleId || ''))) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
+    const ok = await schedules().remove(req.companyId, req.params.scheduleId);
+    if (!ok) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
+    return sendSuccess(res, { data: { deleted: true } });
+  }));
+
+  // ── Wave B: Proactive Alerts ──
+  router.get('/alerts', asyncHandler(async (req, res) => {
+    const unreadOnly = req.query.unreadOnly === 'true';
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+    return sendSuccess(res, { data: await alerts().list(req.companyId, { unreadOnly, limit }) });
+  }));
+
+  router.post('/alerts/scan', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await alerts().scan(req.companyId) });
+  }));
+
+  router.patch('/alerts/read-all', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await alerts().markAllRead(req.companyId) });
+  }));
+
+  router.patch('/alerts/:alertId/read', asyncHandler(async (req, res) => {
+    if (!UUID.test(String(req.params.alertId || ''))) return sendError(res, { status: 404, code: 'ALERT_NOT_FOUND', message: 'Không tìm thấy cảnh báo.' });
+    const updated = await alerts().markRead(req.companyId, req.params.alertId);
+    return updated ? sendSuccess(res, { data: updated }) : sendError(res, { status: 404, code: 'ALERT_NOT_FOUND', message: 'Không tìm thấy cảnh báo.' });
+  }));
+
+  // ── Wave B: Guided Goal Workflows & Global Search ──
+  router.get('/workspace/guided', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await workspace().getGuided(req.companyId) });
+  }));
+
+  router.put('/workspace/guided', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await workspace().updateGuided(req.companyId, req.userId, req.body || {}) });
+  }));
+
+  router.get('/workspace/search', asyncHandler(async (req, res) => {
+    return sendSuccess(res, { data: await workspace().search(req.companyId, req.query.q || '') });
+  }));
+
+  // ── Core AI Report Routes ──
   router.get('/', asyncHandler(async (req, res) => {
     const data = await svc().listReports(req.companyId, { limit: req.query.limit });
     return sendSuccess(res, { data });
@@ -65,6 +182,24 @@ function createAiReportsRouter({ service = null, middlewares = null } = {}) {
   router.get('/:id/preview', withId(async (req, res) => {
     const preview = await svc().getPreview(req.params.id, req.companyId);
     return preview ? sendSuccess(res, { data: preview }) : notFound(res);
+  }));
+
+  router.get('/:id/shares', withId(async (req, res) => {
+    const list = await shares().listShares(req.params.id, req.companyId);
+    return list ? sendSuccess(res, { data: list }) : notFound(res);
+  }));
+
+  router.post('/:id/shares', withId(async (req, res) => {
+    const result = await shares().createShare(req.params.id, req.companyId, req.userId, req.body || {});
+    if (!result) return notFound(res);
+    if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
+    return sendSuccess(res, { status: 201, data: result.share });
+  }));
+
+  router.delete('/:id/shares/:shareId', withId(async (req, res) => {
+    if (!UUID.test(String(req.params.shareId || ''))) return sendError(res, { status: 404, code: 'AI_SHARE_NOT_FOUND', message: 'Không tìm thấy liên kết.' });
+    const revoked = await shares().revokeShare(req.params.id, req.params.shareId, req.companyId);
+    return revoked ? sendSuccess(res, { data: revoked }) : sendError(res, { status: 404, code: 'AI_SHARE_NOT_FOUND', message: 'Không tìm thấy liên kết.' });
   }));
 
   router.get('/:id', withId(async (req, res) => {

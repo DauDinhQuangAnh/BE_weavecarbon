@@ -366,11 +366,13 @@ function createAiReportService({
       return { comparison: compareAiReports(base, target) };
     },
 
-    isTerminal: (status) => TERMINAL.has(status)
+    isTerminal: (status) => TERMINAL.has(status),
+    repository
   };
 }
 
 let defaultService = null;
+let defaultWaveB = null;
 
 /** Dịch vụ dùng thật: repository Postgres + hàng đợi operational_jobs. */
 function getAiReportService() {
@@ -385,4 +387,22 @@ function getAiReportService() {
   return defaultService;
 }
 
-module.exports = { createAiReportService, createMemoryRepository, getAiReportService, normalizeParams, publicReport };
+function getWaveBServices() {
+  if (!defaultWaveB) {
+    const db = require('../../shared/database');
+    const reportService = getAiReportService();
+    const { createShareService, createPgShareRepository } = require('./sharesService');
+    const { createScheduleService, createPgScheduleRepository } = require('./schedulesService');
+    const { createAlertService, createPgAlertRepository } = require('./alertsService');
+    const { createWorkspaceService, createPgGuidedRepository } = require('./workspaceService');
+    defaultWaveB = {
+      shares: createShareService({ shareRepository: createPgShareRepository(db), reportRepository: reportService.repository, reportService }),
+      schedules: createScheduleService({ repository: createPgScheduleRepository(db), reportService }),
+      alerts: createAlertService({ repository: createPgAlertRepository(db), db }),
+      workspace: createWorkspaceService({ guidedRepository: createPgGuidedRepository(db), db, reportRepository: reportService.repository })
+    };
+  }
+  return defaultWaveB;
+}
+
+module.exports = { createAiReportService, createMemoryRepository, getAiReportService, getWaveBServices, normalizeParams, publicReport };
