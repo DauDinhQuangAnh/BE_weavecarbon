@@ -57,75 +57,134 @@ function verifyShareAccess(token, shareId) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+function mapPgShareRow(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    report_id: r.report_id,
+    company_id: r.company_id,
+    created_by: r.created_by,
+    token_sha256: r.token_hash,
+    recipient_name: r.recipient_label,
+    recipient_email: r.recipient_email,
+    recipient_type: r.audience === 'internal' ? 'partner' : r.audience,
+    pin_hash: r.pin_hash,
+    watermark_text: r.watermark_text,
+    max_downloads: r.max_downloads,
+    view_count: r.view_count,
+    download_count: r.download_count,
+    failed_pin_attempts: r.pin_failed_attempts,
+    locked_until: r.pin_locked_until,
+    expires_at: r.expires_at,
+    revoked_at: r.revoked_at,
+    last_accessed_at: null,
+    created_at: r.created_at
+  };
+}
+
+function toPgAudience(recipientType) {
+  if (recipientType === 'verifier') return 'verifier';
+  if (recipientType === 'partner' || recipientType === 'internal') return 'internal';
+  if (recipientType === 'regulator') return 'regulator';
+  return 'buyer';
+}
+
+function toPgEventType(eventType, format) {
+  if (eventType === 'view') return 'viewed';
+  if (eventType === 'download') return format === 'xlsx' ? 'downloaded_xlsx' : 'downloaded_pdf';
+  if (eventType === 'pin_failed') return 'pin_failed';
+  if (eventType === 'revoked') return 'revoked';
+  if (eventType === 'created') return 'created';
+  return null;
+}
+
 function createPgShareRepository(db) {
   return {
     async insertShare(row) {
       const r = await db.query(`
         INSERT INTO ai_report_shares (
-          report_id, company_id, created_by, token_sha256, recipient_name, recipient_email,
-          recipient_type, pin_hash, watermark_text, max_downloads, expires_at
+          report_id, company_id, created_by, token_hash, recipient_label, recipient_email,
+          audience, pin_hash, watermark_text, max_downloads, expires_at
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
         RETURNING *`,
       [
         row.report_id, row.company_id, row.created_by, row.token_sha256, row.recipient_name, row.recipient_email,
-        row.recipient_type, row.pin_hash, row.watermark_text, row.max_downloads, row.expires_at
+        toPgAudience(row.recipient_type), row.pin_hash, row.watermark_text, row.max_downloads, row.expires_at
       ]);
-      return r.rows[0];
+      const mapped = mapPgShareRow(r.rows[0]);
+      await db.query(
+        'INSERT INTO ai_report_share_events (company_id, share_id, event_type) VALUES ($1, $2, $3)',
+        [row.company_id, mapped.id, 'created']
+      );
+      return mapped;
     },
     async listByReport(reportId, companyId) {
       const r = await db.query(`
         SELECT * FROM ai_report_shares
         WHERE report_id = $1 AND company_id = $2
         ORDER BY created_at DESC`, [reportId, companyId]);
-      return r.rows;
+      return r.rows.map(mapPgShareRow);
     },
     async findByTokenHash(tokenHash) {
-      const r = await db.query('SELECT * FROM ai_report_shares WHERE token_sha256 = $1 LIMIT 1', [tokenHash]);
-      return r.rows[0] || null;
+      const r = await db.query('SELECT * FROM ai_report_shares WHERE token_hash = $1 LIMIT 1', [tokenHash]);
+      return mapPgShareRow(r.rows[0]);
     },
     async revoke(shareId, reportId, companyId) {
       const r = await db.query(`
         UPDATE ai_report_shares SET revoked_at = now()
         WHERE id = $1 AND report_id = $2 AND company_id = $3 AND revoked_at IS NULL
         RETURNING *`, [shareId, reportId, companyId]);
-      return r.rows[0] || null;
+      return mapPgShareRow(r.rows[0]);
     },
     async incrementViews(shareId) {
-      await db.query('UPDATE ai_report_shares SET view_count = view_count + 1, last_accessed_at = now() WHERE id = $1', [shareId]);
+      await db.query('UPDATE ai_report_shares SET view_count = view_count + 1 WHERE id = $1', [shareId]);
     },
     async incrementDownloads(shareId) {
       const r = await db.query(`
         UPDATE ai_report_shares
-        SET download_count = download_count + 1, last_accessed_at = now()
+        SET download_count = download_count + 1
         WHERE id = $1 AND (max_downloads IS NULL OR download_count < max_downloads)
         RETURNING *`, [shareId]);
-      return r.rows[0] || null;
+      return mapPgShareRow(r.rows[0]);
     },
     async recordPinFailure(shareId, lockedUntil) {
       const r = await db.query(`
         UPDATE ai_report_shares
-        SET failed_pin_attempts = failed_pin_attempts + 1,
-            locked_until = COALESCE($2, locked_until)
+        SET pin_failed_attempts = pin_failed_attempts + 1,
+            pin_locked_until = COALESCE($2, pin_locked_until)
         WHERE id = $1
         RETURNING *`, [shareId, lockedUntil]);
-      return r.rows[0] || null;
+      return mapPgShareRow(r.rows[0]);
     },
     async resetPinFailures(shareId) {
-      await db.query('UPDATE ai_report_shares SET failed_pin_attempts = 0, locked_until = NULL WHERE id = $1', [shareId]);
+      await db.query('UPDATE ai_report_shares SET pin_failed_attempts = 0, pin_locked_until = NULL WHERE id = $1', [shareId]);
     },
-    async insertEvent(shareId, eventType, { ip = null, userAgent = null, format = null } = {}) {
+    async insertEvent(shareId, eventType, { ip = null, userAgent = null, format = null, companyId = null } = {}) {
+      const pgType = toPgEventType(eventType, format);
+      if (!pgType) return;
+      let cid = companyId;
+      if (!cid) {
+        const lookup = await db.query('SELECT company_id FROM ai_report_shares WHERE id = $1 LIMIT 1', [shareId]);
+        cid = lookup.rows[0]?.company_id;
+      }
+      if (!cid) return;
       await db.query(`
-        INSERT INTO ai_report_share_events (share_id, event_type, ip_hash, user_agent, file_format)
+        INSERT INTO ai_report_share_events (company_id, share_id, event_type, ip_hash, user_agent)
         VALUES ($1, $2, $3, $4, $5)`,
-      [shareId, eventType, ip ? sha256(ip).slice(0, 32) : null, userAgent ? String(userAgent).slice(0, 240) : null, format]);
+      [cid, shareId, pgType, ip ? sha256(ip).slice(0, 32) : null, userAgent ? String(userAgent).slice(0, 240) : null]);
     },
     async listEvents(shareId, limit = 20) {
       const r = await db.query(`
-        SELECT id, event_type, file_format, created_at
+        SELECT id, event_type, created_at
         FROM ai_report_share_events
         WHERE share_id = $1
         ORDER BY created_at DESC LIMIT $2`, [shareId, limit]);
-      return r.rows;
+      return r.rows.map((e) => ({
+        id: e.id,
+        event_type: e.event_type,
+        file_format: e.event_type === 'downloaded_pdf' ? 'pdf' : (e.event_type === 'downloaded_xlsx' ? 'xlsx' : null),
+        created_at: e.created_at
+      }));
     }
   };
 }
