@@ -1,17 +1,19 @@
 'use strict';
 
-/** Định dạng số/ngày kiểu Việt dùng chung cho PDF, XLSX và bộ kiểm tra phát hành. */
-function fmt(value, digits) {
+/** Định dạng số/ngày dùng chung cho PDF, XLSX và bộ kiểm tra phát hành (vi-VN mặc định, en-US khi locale = 'en'). */
+const tag = (locale) => (locale === 'en' ? 'en-US' : 'vi-VN');
+
+function fmt(value, digits, locale = 'vi') {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
   const n = Number(value);
   const d = digits !== undefined ? digits : (Math.abs(n) >= 100 ? 1 : 2);
-  return n.toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  return n.toLocaleString(tag(locale), { maximumFractionDigits: d, minimumFractionDigits: 0 });
 }
 
-function fmtDate(value) {
+function fmtDate(value, locale = 'vi') {
   if (!value) return '—';
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString(tag(locale), { timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
 /** "2026-12-10" → "10/12/2026"; giữ nguyên chuỗi khác. */

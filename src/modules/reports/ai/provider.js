@@ -3,6 +3,7 @@ const axios = require('axios');
 const { buildPrompt } = require('./prompt');
 const { guardAssessment } = require('./guard');
 const { sampleAssessment } = require('./sampleAssessment');
+const { buildSampleAssessmentEn } = require('./i18n/localize');
 const { sha256Hex } = require('./hash');
 
 const DEFAULT_MODEL = 'gemini-3-flash-preview';
@@ -85,11 +86,12 @@ async function callGemini(prompt, { post = axios.post, sleep = defaultSleep, log
 }
 
 /** Một lần gọi. provider: 'gemini' | 'sample'. */
-async function assess({ definition, dataPack, provider = 'gemini', callModel = callGemini, feedback = [] }) {
-  const prompt = buildPrompt(definition, dataPack, { feedback });
+async function assess({ definition, dataPack, provider = 'gemini', callModel = callGemini, feedback = [], locale = 'vi' }) {
+  const prompt = buildPrompt(definition, dataPack, { feedback, locale });
   const promptSha256 = sha256Hex(prompt);
   if (provider === 'sample') {
-    return { assessment: sampleAssessment(definition, dataPack), provider: 'sample', model: 'weavecarbon-sample-rules-v1', promptSha256, prompt };
+    const assessment = locale === 'en' ? buildSampleAssessmentEn(definition, dataPack) : sampleAssessment(definition, dataPack);
+    return { assessment, provider: 'sample', model: locale === 'en' ? 'weavecarbon-sample-rules-en-v1' : 'weavecarbon-sample-rules-v1', promptSha256, prompt };
   }
   const { raw, model } = await callModel(prompt);
   return { assessment: raw, provider, model, promptSha256, prompt };
@@ -99,7 +101,7 @@ async function assess({ definition, dataPack, provider = 'gemini', callModel = c
  * Gọi AI rồi kiểm tra bằng Guard; câu bị loại được gửi lại tối đa 2 lần kèm lý do.
  * @returns {Promise<{assessment, guard, provider, model, promptSha256, attempts}>}
  */
-async function runAssessment({ definition, dataPack, provider = 'gemini', callModel = callGemini, now = Date.now }) {
+async function runAssessment({ definition, dataPack, provider = 'gemini', callModel = callGemini, now = Date.now, locale = 'vi' }) {
   let feedback = [];
   let best = null;
   const startedAt = now();
@@ -108,13 +110,13 @@ async function runAssessment({ definition, dataPack, provider = 'gemini', callMo
     if (attempt > 1 && now() - startedAt > RETRY_BUDGET_MS) break;
     let result;
     try {
-      result = await assess({ definition, dataPack, provider, callModel, feedback });
+      result = await assess({ definition, dataPack, provider, callModel, feedback, locale });
     } catch (error) {
       // Vòng sửa lỗi gặp sự cố (503, mạng...): giữ kết quả tốt nhất đã qua Guard thay vì bỏ PDF.
       if (attempt > 1 && best?.guard?.ok) return best;
       throw error;
     }
-    const guard = guardAssessment(definition, dataPack, result.assessment);
+    const guard = guardAssessment(definition, dataPack, result.assessment, { locale });
     const current = { assessment: guard.assessment, guard: { removed: guard.removed, removedRatio: guard.removedRatio, ok: guard.ok }, provider: result.provider, model: result.model, promptSha256: result.promptSha256, attempts: attempt };
     if (!best || current.guard.removedRatio < best.guard.removedRatio) best = current;
     if (!guard.removed.length && guard.ok) return current;

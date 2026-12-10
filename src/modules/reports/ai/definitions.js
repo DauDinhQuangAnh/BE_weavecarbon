@@ -444,19 +444,22 @@ const DEFINITIONS = [
   }
 ].map((definition) => Object.freeze({ version: '1.0.0', questionSetVersion: '1.0.0', wave: 1, ...definition }));
 
+const { localizeDefinition } = require('./i18n/localize');
+
 const BY_CODE = new Map(DEFINITIONS.map((definition) => [definition.code, definition]));
 
-function listDefinitions() {
-  return DEFINITIONS;
+function listDefinitions(locale = 'vi') {
+  return locale === 'en' ? DEFINITIONS.map((d) => localizeDefinition(d, 'en')) : DEFINITIONS;
 }
 
-function getDefinition(code) {
-  return BY_CODE.get(String(code || '').toUpperCase()) || null;
+function getDefinition(code, locale = 'vi') {
+  const def = BY_CODE.get(String(code || '').toUpperCase()) || null;
+  return def && locale === 'en' ? localizeDefinition(def, 'en') : def;
 }
 
 /** Dạng công khai cho API/FE: tham số + câu hỏi, không gồm quy tắc nội bộ cho AI. */
-function publicDefinitions() {
-  return listDefinitions().map((d) => ({
+function publicDefinitions(locale = 'vi') {
+  return listDefinitions(locale).map((d) => ({
     code: d.code, title: d.title, shortTitle: d.shortTitle, purpose: d.purpose, audience: d.audience, version: d.version, wave: d.wave,
     params: d.params, questions: d.questions.map(({ id, text }) => ({ id, text })), scopeNotes: d.scopeNotes
   }));

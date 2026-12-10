@@ -133,5 +133,19 @@ describe('KPI number format', () => {
     });
     expect(String(ws.getRow(headerRow + 2 + expected.length).getCell(1).value)).toMatch(/4 kiểm tra về nhận định AI.*PDF/);
   });
+
+  test('bản tiếng Anh: mục "PRE-ISSUE CHECKS" trong sheet Overview dùng nhãn tiếng Anh', async () => {
+    const { localizeSnapshot } = require('../../../../src/modules/reports/ai/i18n/localize');
+    const definition = getDefinition('BC-03', 'en');
+    const snapshot = localizeSnapshot(buildSnapshot('BC-03', getSampleSource('BC-03', { reportingYear: 2025 }), { reportingYear: 2025 }), 'en');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildWorkbook(definition, snapshot, { reportId: 'rep-1', snapshotSha256: 'a'.repeat(64), locale: 'en' }));
+    const ws = wb.getWorksheet('Overview');
+    let headerRow = null;
+    ws.eachRow((row, n) => { if (String(row.getCell(1).value || '') === 'PRE-ISSUE CHECKS') headerRow = n; });
+    expect(headerRow).not.toBeNull();
+    expect([1, 2, 3].map((c) => ws.getRow(headerRow + 1).getCell(c).value)).toEqual(['Check', 'Status', 'Details']);
+    expect(ws.getRow(headerRow + 2).getCell(1).value).toBe(dataChecks(snapshot, { locale: 'en' })[0].label);
+  });
 });
 

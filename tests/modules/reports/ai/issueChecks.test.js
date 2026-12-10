@@ -93,3 +93,22 @@ describe('issueChecks: 6 kiểm tra dữ liệu + 4 kiểm tra về nhận đị
     expect(LEVEL_LABEL).toEqual({ pass: 'PASS', warning: 'WARNING', blocker: 'BLOCKER', info: 'INFO' });
   });
 });
+
+describe('issueChecks tiếng Anh', () => {
+  const { localizeSnapshot } = require('../../../../src/modules/reports/ai/i18n/localize');
+  test('nhãn/chi tiết tiếng Anh; snapshot EN ("High") vẫn đếm đúng khoảng trống ảnh hưởng cao', () => {
+    const vi = snapshotOf();
+    const en = localizeSnapshot(vi, 'en');
+    const viChecks = byId(dataChecks(vi));
+    const enChecks = byId(dataChecks(en, { locale: 'en' }));
+    expect(enChecks.gaps.level).toBe(viChecks.gaps.level);
+    expect(enChecks.gaps.label).toBe('Material data gaps');
+    expect(enChecks.verified.detail).toMatch(/62\.5% of figures confirmed or approved, below the 80% threshold\./);
+    const all = issueChecks({ snapshot: en, assessment: assessment(), status: 'completed', locale: 'en' });
+    expect(all.map((c) => c.level)).toEqual(issueChecks({ snapshot: vi, assessment: assessment(), status: 'completed' }).map((c) => c.level));
+    // Chi tiết dòng "scope" chép nguyên đối tượng/kỳ từ snapshot (đã do localizeSnapshot dịch), nên chỉ kiểm phần chữ do issueChecks sinh.
+    const own = all.map((c) => (c.id === 'scope' ? c.label : `${c.label} ${c.detail}`)).join(' ');
+    expect(own).not.toMatch(/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/);
+  });
+});
+

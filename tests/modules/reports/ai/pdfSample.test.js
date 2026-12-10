@@ -142,3 +142,43 @@ describe('PDF theo mẫu WC-STEEL — tổng quan, kiểm tra, phụ lục', () 
     }
   });
 });
+
+describe('PDF theo mẫu WC-STEEL — bản tiếng Anh (locale = en)', () => {
+  const { localizeSnapshot } = require('../../../../src/modules/reports/ai/i18n/localize');
+
+  async function renderEn(code) {
+    const params = PARAMS[code] || {};
+    const definition = getDefinition(code, 'en');
+    const snapshot = localizeSnapshot(buildSnapshot(code, getSampleSource(code, params), params), 'en');
+    const pack = buildDataPack(definition, snapshot);
+    const { assessment } = await assess({ definition, dataPack: pack, provider: 'sample', locale: 'en' });
+    const guarded = guardAssessment(definition, pack, assessment).assessment;
+    const buffer = await renderPdf(definition, snapshot, guarded, { ...META, locale: 'en' });
+    const pageTexts = [];
+    await pdfParse(buffer, { pagerender: async (page) => { const c = await page.getTextContent(); const t = c.items.map((i) => i.str).join(' ').replace(/\s+/g, ' '); pageTexts.push(t); return t; } });
+    return { pageTexts, all: pageTexts.join(' '), snapshot, assessment: guarded };
+  }
+
+  test('nhãn bố cục mới đều bằng tiếng Anh: bìa, tổng quan, kiểm tra, dải A–D, đầu/chân trang', async () => {
+    const r = await renderEn('BC-03');
+    const n = r.pageTexts.length;
+    r.pageTexts.forEach((text, i) => {
+      expect(text).toContain(`Page ${i + 1}/${n}`);
+      if (i > 0) expect(text).toContain('WEAVECARBON | AI CARBON REPORT');
+    });
+    for (const label of ['SAMPLE DATA — NOT FOR FILING', 'REPORT ID', 'REPORTING PERIOD', 'REPORT GROUP', 'GHG inventory', 'ISSUE STATUS', 'Awaiting reviewer', 'Document purpose']) {
+      expect(r.pageTexts[0]).toContain(label);
+    }
+    expect(r.pageTexts[1]).toContain('Report summary & document control');
+    expect(r.pageTexts[1]).toContain('Report structure');
+    expect(r.pageTexts[2]).toContain('Pre-issue checks');
+    const items = issueChecks({ snapshot: r.snapshot, assessment: r.assessment, status: 'completed', removedAnswers: 0, locale: 'en' });
+    for (const c of items) expect(r.pageTexts[2]).toContain(c.label);
+    for (const band of ['Scope, basis & methodology', 'Results & findings', 'Recommendations, data quality & conclusion', 'Annex & traceability', 'Legal / standards basis']) {
+      expect(r.all).toContain(band);
+    }
+    for (const vi of ['Trang ', 'MÃ BÁO CÁO', 'Kiểm tra trước khi phát hành', 'Cấu trúc báo cáo', 'Phụ lục & truy vết', 'Mục đích tài liệu', 'Chờ người duyệt', 'BÁO CÁO CARBON AI']) {
+      expect(r.all).not.toContain(vi);
+    }
+  });
+});

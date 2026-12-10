@@ -300,7 +300,7 @@ jobs:
             if node scripts/verify-production-release.js \
               --base-url "${PUBLIC_BASE_URL%/}" \
               --expected-sha "${{ steps.release.outputs.sha }}" \
-              --expected-migration "056_ai_reports.sql" \
+              --expected-migration "061_guided_workflows_and_simulations.sql" \
               --expected-capability "G2-INDUSTRIAL-CORE-2026.09.18.9" \
               --output production-smoke.json; then
               exit 0
