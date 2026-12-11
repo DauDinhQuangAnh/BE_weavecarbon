@@ -27,11 +27,11 @@ const TEXT = {
     notAssessed: (what) => `Chưa đánh giá ${what}.`, below: (text, min) => `${text}, dưới ngưỡng ${min}%.`,
     gaps: 'Khoảng trống dữ liệu trọng yếu', gapsHigh: (high, all) => `${high} khoảng trống ảnh hưởng Cao trên tổng ${all}.`,
     gapsLow: (all) => `${all} khoảng trống, không có mức ảnh hưởng Cao.`, gapsNone: 'Không có khoảng trống dữ liệu.',
-    answers: 'Câu trả lời AI đầy đủ', answersBlocked: 'Nhận định AI chưa hoàn tất; chưa dùng báo cáo ra bên ngoài.',
-    answersMissing: (n) => `${n} câu AI chưa trả lời được do thiếu dữ liệu.`, answersOk: (n) => `${n} câu hỏi đều có câu trả lời kèm mã dẫn chứng.`,
-    guard: 'Guard kiểm tra nội dung', guardRemoved: (n) => `Guard đã loại ${n} câu trả lời vi phạm quy tắc.`, guardOk: 'Không có câu trả lời nào bị Guard loại.',
-    confidence: 'Độ tin cậy của đánh giá', confidenceLine: (c) => `${c.high} cao · ${c.medium} trung bình · ${c.low} thấp`,
-    verification: 'Trạng thái xác minh', verificationLine: 'AI đánh giá, chưa xác minh độc lập.'
+    answers: 'Độ phủ phân tích bắt buộc', answersBlocked: 'Chưa hoàn tất toàn bộ nội dung phân tích; chưa phát hành ra bên ngoài.',
+    answersMissing: (n) => `${n} mục phân tích chưa đủ dữ liệu đầu vào.`, answersOk: (n) => `Đủ ${n} mục phân tích trọng tâm kèm mã đối chiếu Excel.`,
+    guard: 'Kiểm soát nhất quán số liệu', guardRemoved: (n) => `Đã loại ${n} nhận định không khớp số liệu hoặc quy tắc báo cáo.`, guardOk: 'Tất cả nhận định khớp số liệu nguồn và quy tắc báo cáo.',
+    confidence: 'Độ vững chắc phân tích', confidenceLine: (c) => `${c.high} cao · ${c.medium} trung bình · ${c.low} thấp`,
+    verification: 'Trạng thái xác minh', verificationLine: 'Rà soát nội bộ — chưa xác minh độc lập.'
   },
   en: {
     scope: 'Reporting object & period locked', scopeMissing: 'Reporting object or period is missing.',
@@ -42,11 +42,11 @@ const TEXT = {
     notAssessed: () => 'Not assessed yet.', below: (text, min) => `${text}, below the ${min}% threshold.`,
     gaps: 'Material data gaps', gapsHigh: (high, all) => `${high} high-impact gaps out of ${all}.`,
     gapsLow: (all) => `${all} gaps, none high-impact.`, gapsNone: 'No data gaps.',
-    answers: 'AI answers complete', answersBlocked: 'AI assessment incomplete; do not use the report externally.',
-    answersMissing: (n) => `${n} questions could not be answered due to missing data.`, answersOk: (n) => `All ${n} questions answered with reference codes.`,
-    guard: 'Guard content check', guardRemoved: (n) => `Guard removed ${n} answers that broke the rules.`, guardOk: 'No answers removed by Guard.',
-    confidence: 'Assessment confidence', confidenceLine: (c) => `${c.high} high · ${c.medium} medium · ${c.low} low`,
-    verification: 'Verification status', verificationLine: 'AI-assessed, not independently verified.'
+    answers: 'Required analysis coverage', answersBlocked: 'Analysis incomplete; do not use the report externally.',
+    answersMissing: (n) => `${n} analytical items lack sufficient input data.`, answersOk: (n) => `All ${n} core analytical items completed with Excel references.`,
+    guard: 'Data consistency control', guardRemoved: (n) => `Filtered ${n} statements that did not match source figures or policy.`, guardOk: 'All findings match source figures and reporting rules.',
+    confidence: 'Analytical confidence', confidenceLine: (c) => `${c.high} high · ${c.medium} medium · ${c.low} low`,
+    verification: 'Verification status', verificationLine: 'Internal review — not independently verified.'
   }
 };
 

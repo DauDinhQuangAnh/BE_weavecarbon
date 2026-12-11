@@ -2,7 +2,7 @@
  * Bố cục theo mẫu WC-STEEL (spec 2026-12-09): khung trang, bìa, tổng quan, kiểm tra trước phát hành, dải A–D.
  */
 const pdfParse = require('pdf-parse/lib/pdf-parse.js');
-const { renderPdf, BANNER } = require('../../../../src/modules/reports/ai/pdf');
+const { renderPdf } = require('../../../../src/modules/reports/ai/pdf');
 const { buildSnapshot } = require('../../../../src/modules/reports/ai/builders');
 const { buildDataPack } = require('../../../../src/modules/reports/ai/dataPack');
 const { assess } = require('../../../../src/modules/reports/ai/provider');
@@ -45,15 +45,16 @@ describe('PDF theo mẫu WC-STEEL — khung trang', () => {
     pageTexts.forEach((text, i) => {
       expect(text).toContain(`Trang ${i + 1}/${n}`);
       expect(text).toContain('WC-BC-01-THANG-11-2026-DEMO');
-      if (i > 0) expect(text).toContain('WEAVECARBON | BÁO CÁO CARBON AI');
-      expect(text).toContain('Đánh giá do AI tạo');
+      if (i > 0) expect(text).toContain('WEAVECARBON | BÁO CÁO QUẢN TRỊ ĐỊNH KỲ');
+      expect(text).toContain('Tài liệu quản trị nội bộ');
+      expect(text).not.toContain('BÁO CÁO CARBON AI');
     });
     expect(pageTexts.join(' ')).not.toMatch(/Page \d/);
   });
 
   test('bốn dải phần A–D theo đúng thứ tự', async () => {
     const { all } = await render('BC-01');
-    const parts = ['Phạm vi, căn cứ & phương pháp', 'Kết quả & nhận định', 'Đề xuất, chất lượng dữ liệu & kết luận', 'Phụ lục & truy vết'];
+    const parts = ['Phạm vi, căn cứ & phương pháp', 'Kết quả & nhận định', 'Kế hoạch hành động, chất lượng dữ liệu & kết luận', 'Phụ lục & truy vết'];
     const positions = parts.map((p) => all.indexOf(p));
     positions.forEach((pos, i) => expect(pos).toBeGreaterThan(-1));
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -66,15 +67,15 @@ describe('PDF theo mẫu WC-STEEL — trang bìa', () => {
     const cover = pageTexts[0];
     for (const label of ['WeaveCarbon', 'INDUSTRIAL CARBON & CLIMATE DATA INFRASTRUCTURE', 'DỮ LIỆU MẪU — KHÔNG DÙNG ĐỂ NỘP', definition.title,
       'MÃ BÁO CÁO', 'WC-BC-03-NAM-2025-DEMO', 'KỲ BÁO CÁO', 'Năm 2025', 'NHÓM BÁO CÁO', 'Kiểm kê KNK', 'DOANH NGHIỆP', snapshot.meta.companyName,
-      'TRẠNG THÁI PHÁT HÀNH', 'Chờ người duyệt', 'THỜI ĐIỂM TẠO', 'Mục đích tài liệu', definition.purpose, BANNER]) {
+      'TRẠNG THÁI PHÁT HÀNH', 'Chờ người duyệt', 'THỜI ĐIỂM TẠO', 'Mục đích tài liệu', definition.purpose, 'chưa thay thế xác minh độc lập']) {
       expect(cover).toContain(label);
     }
     for (const k of snapshot.kpis.slice(0, 4)) expect(cover).toContain(k.label.toUpperCase());
   });
 
-  test('dữ liệu thật: viên "AI — CHƯA XÁC MINH ĐỘC LẬP"; đã duyệt thì ghi tên người duyệt', async () => {
+  test('dữ liệu thật: viên "BẢN THẢO NỘI BỘ — CHƯA XÁC MINH ĐỘC LẬP"; đã duyệt thì ghi tên người duyệt', async () => {
     const { pageTexts } = await render('BC-03', { isSample: false, meta: { reviewedBy: 'Nguyễn Văn A', reviewedAt: '2026-12-05T08:00:00.000Z' } });
-    expect(pageTexts[0]).toContain('AI — CHƯA XÁC MINH ĐỘC LẬP');
+    expect(pageTexts[0]).toContain('BẢN THẢO NỘI BỘ — CHƯA XÁC MINH ĐỘC LẬP');
     expect(pageTexts[0]).not.toContain('DỮ LIỆU MẪU');
     expect(pageTexts[0]).toContain('Đã duyệt: Nguyễn Văn A');
   });
@@ -89,7 +90,9 @@ describe('PDF theo mẫu WC-STEEL — trang bìa', () => {
 
 /** Mục lục trang 2: "n. Tiêu đề  trang". Trả về [{ number, title, page }]. */
 function tocEntries(page2) {
-  const toc = page2.slice(page2.indexOf('Cấu trúc báo cáo') + 'Cấu trúc báo cáo'.length).split(/ WEAVECARBON \| | WC-BC-/)[0];
+  const idx = page2.indexOf('1. Đối tượng');
+  const raw = idx >= 0 ? page2.slice(idx) : page2.slice(page2.indexOf('Cấu trúc báo cáo') + 'Cấu trúc báo cáo'.length);
+  const toc = raw.split(/ WEAVECARBON \| | WC-BC-/)[0];
   const parts = toc.split(/(?:^| )(\d{1,2})\. /).slice(1);
   const out = [];
   for (let i = 0; i < parts.length; i += 2) {
@@ -114,7 +117,7 @@ describe('PDF theo mẫu WC-STEEL — tổng quan, kiểm tra, phụ lục', () 
       expect(e.number).toBe(i + 1);
       expect(r.pageTexts[e.page - 1]).toContain(`${e.number}. ${e.title}`);
     });
-    for (const title of ['Đối tượng, mục tiêu và phạm vi', 'Căn cứ & khung tham chiếu', 'Phương pháp', 'Số liệu chính', 'Câu hỏi & trả lời', 'Đề xuất ưu tiên', 'Chất lượng dữ liệu', 'Kết luận', 'Thông tin phiên bản']) {
+    for (const title of ['Đối tượng, mục tiêu và phạm vi', 'Căn cứ & khung tham chiếu', 'Phương pháp', 'Số liệu chính', 'Phân tích trọng tâm & phát hiện chính', 'Kế hoạch hành động ưu tiên', 'Chất lượng dữ liệu', 'Kết luận', 'Thông tin phiên bản']) {
       expect(entries.map((e) => e.title)).toContain(title);
     }
   });
@@ -128,16 +131,16 @@ describe('PDF theo mẫu WC-STEEL — tổng quan, kiểm tra, phụ lục', () 
     for (const c of items) expect(page3).toContain(c.label);
   });
 
-  test('báo cáo partial: ô BLOCKER = 1 và dòng "Câu trả lời AI đầy đủ" là BLOCKER', async () => {
+  test('báo cáo partial: ô BLOCKER = 1 và dòng "Độ phủ phân tích bắt buộc" là BLOCKER', async () => {
     const r = await render('BC-03', { meta: { status: 'partial' } });
     expect(r.pageTexts[1]).toContain('1 BLOCKER');
-    expect(r.pageTexts[2]).toMatch(/Câu trả lời AI đầy đủ BLOCKER/);
+    expect(r.pageTexts[2]).toMatch(/Độ phủ phân tích bắt buộc BLOCKER/);
   });
 
-  test('phần D: AUTHORITATIVE BASIS, nguồn pháp lý / tiêu chuẩn và hai thẻ ký', async () => {
+  test('phần D: AUTHORITATIVE BASIS, nguồn pháp lý / tiêu chuẩn, khối ký duyệt 3 cấp và hai thẻ trạng thái', async () => {
     const { all } = await render('BC-08');
     const d = all.slice(all.lastIndexOf('Phụ lục & truy vết'));
-    for (const label of ['Thông tin phiên bản', 'AUTHORITATIVE BASIS', 'Nguồn pháp lý / tiêu chuẩn', 'TRẠNG THÁI HỆ THỐNG', 'YÊU CẦU TIẾP THEO', 'Người duyệt rà soát trước khi dùng ra bên ngoài']) {
+    for (const label of ['Thông tin phiên bản', 'AUTHORITATIVE BASIS', 'Nguồn pháp lý / tiêu chuẩn', 'XÁC NHẬN & PHÊ DUYỆT NỘI BỘ', 'TRẠNG THÁI PHÁT HÀNH', 'YÊU CẦU TIẾP THEO', 'Người duyệt rà soát trước khi sử dụng ra bên ngoài; thực hiện xác minh độc lập khi áp dụng.']) {
       expect(d).toContain(label);
     }
   });
@@ -164,7 +167,7 @@ describe('PDF theo mẫu WC-STEEL — bản tiếng Anh (locale = en)', () => {
     const n = r.pageTexts.length;
     r.pageTexts.forEach((text, i) => {
       expect(text).toContain(`Page ${i + 1}/${n}`);
-      if (i > 0) expect(text).toContain('WEAVECARBON | AI CARBON REPORT');
+      if (i > 0) expect(text).toContain('WEAVECARBON | GHG INVENTORY');
     });
     for (const label of ['SAMPLE DATA — NOT FOR FILING', 'REPORT ID', 'REPORTING PERIOD', 'REPORT GROUP', 'GHG inventory', 'ISSUE STATUS', 'Awaiting reviewer', 'Document purpose']) {
       expect(r.pageTexts[0]).toContain(label);
@@ -174,7 +177,7 @@ describe('PDF theo mẫu WC-STEEL — bản tiếng Anh (locale = en)', () => {
     expect(r.pageTexts[2]).toContain('Pre-issue checks');
     const items = issueChecks({ snapshot: r.snapshot, assessment: r.assessment, status: 'completed', removedAnswers: 0, locale: 'en' });
     for (const c of items) expect(r.pageTexts[2]).toContain(c.label);
-    for (const band of ['Scope, basis & methodology', 'Results & findings', 'Recommendations, data quality & conclusion', 'Annex & traceability', 'Legal / standards basis']) {
+    for (const band of ['Scope, basis & methodology', 'Results & findings', 'Action plan, data quality & conclusion', 'Annex & traceability', 'Legal / standards basis']) {
       expect(r.all).toContain(band);
     }
     for (const vi of ['Trang ', 'MÃ BÁO CÁO', 'Kiểm tra trước khi phát hành', 'Cấu trúc báo cáo', 'Phụ lục & truy vết', 'Mục đích tài liệu', 'Chờ người duyệt', 'BÁO CÁO CARBON AI']) {

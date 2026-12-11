@@ -214,10 +214,10 @@ describe('PDF layout with long labels', () => {
     expect(lines).toContain('(Scope 1 + 2)');
   });
 
-  test.each(Object.keys(SAMPLE_PARAMS))('%s: each answer\'s "Nên làm" box stays on the page of its question', async (code) => {
+  test.each(Object.keys(SAMPLE_PARAMS))('%s: each finding\'s "Khuyến nghị" box stays on the page of its finding', async (code) => {
     const { items } = await renderWithPositions(code, getSampleSource(code, SAMPLE_PARAMS[code]), SAMPLE_PARAMS[code]);
-    const labels = items.filter((i) => /^CÂU \d+$/.test(i.str.trim())).sort((a, b) => a.page - b.page || b.y - a.y);
-    const boxes = items.filter((i) => i.str.startsWith('Nên làm:'));
+    const labels = items.filter((i) => i.page > 2 && /^0[1-9]$/.test(i.str.trim()) && i.x < LEFT + 25).sort((a, b) => a.page - b.page || b.y - a.y);
+    const boxes = items.filter((i) => i.str.startsWith('Khuyến nghị:'));
     const split = boxes.filter((box) => {
       const owner = [...labels].reverse().find((lab) => lab.page < box.page || (lab.page === box.page && lab.y >= box.y));
       return owner && owner.page !== box.page;

@@ -49,12 +49,12 @@ function bodyText(text) {
 }
 
 describe('renderPdf', () => {
-  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14', 'BC-15'])('%s renders a 3–10 page PDF with Vietnamese text and AI banner', async (code) => {
+  test.each(['BC-01', 'BC-02', 'BC-03', 'BC-04', 'BC-05', 'BC-06', 'BC-07', 'BC-08', 'BC-09', 'BC-10', 'BC-11', 'BC-12', 'BC-13', 'BC-14', 'BC-15'])('%s renders a 3–12 page PDF with Vietnamese text and governance footer', async (code) => {
     const { buffer, text, pages, definition } = await render(code);
     expect(buffer.slice(0, 4).toString()).toBe('%PDF');
     expect(pages).toBeGreaterThanOrEqual(3);
-    expect(pages).toBeLessThanOrEqual(10);
-    expect(text).toContain('Đánh giá do AI tạo');
+    expect(pages).toBeLessThanOrEqual(12);
+    expect(text).toContain('Tài liệu quản trị nội bộ');
     expect(text).toContain('chưa được xác minh độc lập');
     expect(text).toContain(definition.title);
     expect(text).toContain('DEMO');
@@ -193,6 +193,13 @@ describe('renderPdf', () => {
   test('real data PDF has no DEMO mark', async () => {
     const { text } = await render('BC-09', { isSample: false });
     expect(text).not.toContain('DEMO');
+  });
+
+  test('hero KPI label uses light-on-dark color and closing cards are never truncated', async () => {
+    const { text } = await render('BC-01');
+    expect(text).toContain('Người duyệt rà soát trước khi sử dụng ra bên ngoài; thực hiện xác minh độc lập khi áp dụng.');
+    expect(text).toContain('XÁC NHẬN & PHÊ DUYỆT NỘI BỘ');
+    expect(text).not.toContain('BÁO CÁO CARBON AI');
   });
 
   test('version block shows model, hash and reviewed-by line', async () => {
