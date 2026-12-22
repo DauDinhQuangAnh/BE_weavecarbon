@@ -405,12 +405,12 @@ function getWaveBServices() {
     const db = require('../../shared/database');
     const reportService = getAiReportService();
     const { createShareService, createPgShareRepository } = require('./sharesService');
-    const { createScheduleService, createPgScheduleRepository } = require('./schedulesService');
+    const { createScheduledReports } = require('./scheduler');
     const { createAlertService, createPgAlertRepository } = require('./alertsService');
     const { createWorkspaceService, createPgGuidedRepository } = require('./workspaceService');
     defaultWaveB = {
       shares: createShareService({ shareRepository: createPgShareRepository(db), reportRepository: reportService.repository, reportService }),
-      schedules: createScheduleService({ repository: createPgScheduleRepository(db), reportService }),
+      schedules: createScheduledReports(db),
       alerts: createAlertService({ repository: createPgAlertRepository(db), db }),
       workspace: createWorkspaceService({ guidedRepository: createPgGuidedRepository(db), db, reportRepository: reportService.repository })
     };
@@ -418,21 +418,32 @@ function getWaveBServices() {
   return defaultWaveB;
 }
 
+function createWorkspaceServices(db) {
+  const { transaction, promote, commitRows } = require('./workspaceWrites');
+  const { createIntakeService, createPgIntakeRepository } = require('./intakeService');
+  const { createSmartImportService, createPgSmartImportRepository } = require('./smartImportService');
+  const { createWhatIfService, createPgSimulationRepository } = require('./whatIfService');
+  const { createSupplierPortalService, createPgSupplierPortalRepository } = require('./supplierPortalService');
+  const intake = createIntakeService({ repository: createPgIntakeRepository(db) });
+  intake.confirmPromote = (...args) => transaction(db, (client) => createIntakeService({
+    repository: createPgIntakeRepository(client, true), promoteHandler: (data) => promote(client, data)
+  }).confirmPromote(...args));
+  const smartImport = createSmartImportService({ repository: createPgSmartImportRepository(db) });
+  smartImport.commit = (...args) => transaction(db, (client) => createSmartImportService({
+    repository: createPgSmartImportRepository(client, true), commitHandler: (data) => commitRows(client, data)
+  }).commit(...args));
+  return { intake, smartImport,
+    supplierPortal: createSupplierPortalService({ repository: createPgSupplierPortalRepository(db) }),
+    whatIf: createWhatIfService({ repository: createPgSimulationRepository(db) })
+  };
+}
+
 function getWaveCServices() {
   if (!defaultWaveC) {
     const db = require('../../shared/database');
-    const { createIntakeService, createPgIntakeRepository } = require('./intakeService');
-    const { createSupplierPortalService, createPgSupplierPortalRepository } = require('./supplierPortalService');
-    const { createSmartImportService, createPgSmartImportRepository } = require('./smartImportService');
-    const { createWhatIfService, createPgSimulationRepository } = require('./whatIfService');
-    defaultWaveC = {
-      intake: createIntakeService({ repository: createPgIntakeRepository(db) }),
-      supplierPortal: createSupplierPortalService({ repository: createPgSupplierPortalRepository(db) }),
-      smartImport: createSmartImportService({ repository: createPgSmartImportRepository(db) }),
-      whatIf: createWhatIfService({ repository: createPgSimulationRepository(db) })
-    };
+    defaultWaveC = createWorkspaceServices(db);
   }
   return defaultWaveC;
 }
 
-module.exports = { createAiReportService, createMemoryRepository, getAiReportService, getWaveBServices, getWaveCServices, normalizeParams, publicReport };
+module.exports = { createWorkspaceServices, createAiReportService, createMemoryRepository, getAiReportService, getWaveBServices, getWaveCServices, normalizeParams, publicReport };

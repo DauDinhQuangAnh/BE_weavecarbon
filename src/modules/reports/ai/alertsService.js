@@ -104,46 +104,43 @@ function publicAlert(a) {
   };
 }
 
-async function safeQuery(db, sql, params) {
-  if (!db) return [];
-  try {
-    const r = await db.query(sql, params);
-    return r.rows || [];
-  } catch {
-    return [];
-  }
+async function queryRows(db, sql, params) {
+  const result = await db.query(sql, params);
+  return result.rows;
 }
 
 function createAlertService({ repository, db = null, scanProvider = null }) {
   async function defaultScan(companyId) {
     const candidates = [];
     // 1. Expiring evidence documents within 30 days
-    const docs = await safeQuery(db, `
-      SELECT id, document_name, valid_to
+    const docs = await queryRows(db, `
+      SELECT id, document_name, valid_to::text,
+        valid_to < (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS expired
       FROM evidence_documents
-      WHERE company_id = $1 AND valid_to IS NOT NULL AND valid_to <= (current_date + interval '30 days')
-      LIMIT 20`, [companyId]);
+      WHERE company_id = $1 AND valid_to IS NOT NULL AND valid_to <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 30`, [companyId]);
     for (const d of docs) {
-      const expired = new Date(d.valid_to).getTime() < Date.now();
+      const expired = d.expired;
       candidates.push({
         alert_type: 'evidence_expiring',
         severity: expired ? 'critical' : 'warning',
         title: expired ? `Chứng từ đã hết hạn: ${d.document_name}` : `Chứng từ sắp hết hạn: ${d.document_name}`,
         message: `Ngày hết hạn ${String(d.valid_to).slice(0, 10)}. Vui lòng cập nhật chứng từ mới để không ảnh hưởng gói bằng chứng BC-10.`,
         action_url: '/evidence',
-        dedupe_key: `evidence_expiring:${d.id}:${String(d.valid_to).slice(0, 10)}`,
+        dedupe_key: `evidence_expiring:${expired ? "expired" : "due"}:${d.id}:${String(d.valid_to).slice(0, 10)}`,
         metadata: { documentId: d.id, validTo: d.valid_to }
       });
     }
 
     // 2. Offline WeaveNode devices (> 24h without heartbeat)
-    const nodes = await safeQuery(db, `
-      SELECT id, device_code, last_seen_at
-      FROM weavenode_devices
-      WHERE company_id = $1 AND status = 'active' AND (last_seen_at IS NULL OR last_seen_at < now() - interval '24 hours')
-      LIMIT 20`, [companyId]);
+    const nodes = await queryRows(db, `
+      SELECT d.id, d.device_reference AS device_code
+      FROM weavenode_devices d WHERE d.company_id=$1 AND d.created_at < now() - interval '24 hours'
+      AND NOT EXISTS (SELECT 1 FROM weavenode_device_events e WHERE e.company_id=d.company_id AND e.device_id=d.id AND e.event_type='revoked')
+      AND NOT EXISTS (SELECT 1 FROM weavenode_health_reports h WHERE h.company_id=d.company_id AND h.device_id=d.id AND h.server_received_at >= now() - interval '24 hours')
+      AND NOT EXISTS (SELECT 1 FROM weavenode_packets p WHERE p.company_id=d.company_id AND p.device_id=d.id AND p.received_at >= now() - interval '24 hours')
+      `, [companyId]);
     for (const n of nodes) {
-      const dayKey = new Date().toISOString().slice(0, 10);
+      const dayKey = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
       candidates.push({
         alert_type: 'weavenode_offline',
         severity: 'critical',
@@ -156,11 +153,11 @@ function createAlertService({ repository, db = null, scanProvider = null }) {
     }
 
     // 3. Overdue supplier data requests
-    const reqs = await safeQuery(db, `
-      SELECT id, supplier_id, due_date
-      FROM supplier_data_requests
-      WHERE company_id = $1 AND status IN ('pending', 'sent') AND due_date IS NOT NULL AND due_date < current_date
-      LIMIT 20`, [companyId]);
+    const reqs = await queryRows(db, `
+      SELECT id, supplier_name, deadline::text AS due_date
+      FROM supplier_requests
+      WHERE company_id = $1 AND status IN ('waiting','sent','overdue')
+        AND deadline < (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`, [companyId]);
     for (const r of reqs) {
       candidates.push({
         alert_type: 'supplier_request_overdue',
@@ -169,7 +166,7 @@ function createAlertService({ repository, db = null, scanProvider = null }) {
         message: `Hạn phản hồi ${String(r.due_date).slice(0, 10)} đã qua. Gửi lại link điền dữ liệu nhanh cho nhà cung cấp.`,
         action_url: '/suppliers',
         dedupe_key: `supplier_overdue:${r.id}:${String(r.due_date).slice(0, 10)}`,
-        metadata: { requestId: r.id, supplierId: r.supplier_id }
+        metadata: { requestId: r.id, supplierName: r.supplier_name }
       });
     }
     return candidates;

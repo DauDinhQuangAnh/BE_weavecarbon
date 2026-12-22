@@ -111,6 +111,26 @@ function runWhatIfSimulation({ baseline = {}, levers = {} } = {}) {
 
 function createPgSimulationRepository(db) {
   return {
+    async saveScenario(companyId, simId, userId, initiativeId) {
+      const { transaction, audit } = require('./workspaceWrites');
+      const { createScenarioFromSimulation } = require('../../shared/mitigationScenario');
+      return transaction(db, async (client) => {
+        const locked = await client.query('SELECT * FROM what_if_simulations WHERE id=$1 AND company_id=$2 FOR UPDATE', [simId, companyId]);
+        const sim = locked.rows[0];
+        if (!sim) return null;
+        // Legacy simulations may contain an unbacked UUID. Only reuse a real linked revision.
+        if (sim.saved_scenario_id) {
+          const prior = await client.query('SELECT scenario_reference FROM mitigation_scenario_revisions WHERE company_id=$1 AND id=$2',
+            [companyId, sim.saved_scenario_id]);
+          if (prior.rows[0]) return { simulation: publicSimulation(sim), scenarioReference: prior.rows[0].scenario_reference };
+        }
+        const scenario = await createScenarioFromSimulation(client, companyId, userId, sim, initiativeId);
+        if (scenario.error) return scenario;
+        const updated = await createPgSimulationRepository(client).markSavedScenario(simId, companyId, scenario.id);
+        await audit(client, companyId, userId, 'scenario.revision_created', scenario.id, 'What-If ' + sim.id);
+        return { simulation: publicSimulation(updated), scenarioReference: scenario.scenario_reference };
+      });
+    },
     async insert(row) {
       const r = await db.query(`
         INSERT INTO what_if_simulations (company_id, created_by, name, base_report_id, levers, baseline, projected)
@@ -142,7 +162,17 @@ function createPgSimulationRepository(db) {
 
 function createMemorySimulationRepository() {
   const rows = new Map();
+  const scenarios = new Map();
   return {
+    async saveScenario(companyId, simId) {
+      const sim = rows.get(simId);
+      if (!sim || sim.company_id !== companyId) return null;
+      if (!sim.saved_scenario_id) {
+        sim.saved_scenario_id = crypto.randomUUID();
+        scenarios.set(sim.saved_scenario_id, { companyId, simId, reference: 'KB-SIM-' + simId.toUpperCase() });
+      }
+      return { simulation: publicSimulation(sim), scenarioReference: scenarios.get(sim.saved_scenario_id).reference };
+    },
     async insert(row) {
       const full = { id: crypto.randomUUID(), saved_scenario_id: null, created_at: new Date().toISOString(), ...row };
       rows.set(full.id, full);
@@ -201,15 +231,8 @@ function createWhatIfService({ repository }) {
       return (await repository.list(companyId, 30)).map(publicSimulation);
     },
 
-    async saveAsScenario(companyId, simId) {
-      const sim = await repository.findById(simId, companyId);
-      if (!sim) return null;
-      const scenarioId = sim.saved_scenario_id || crypto.randomUUID();
-      const updated = await repository.markSavedScenario(simId, companyId, scenarioId);
-      return {
-        simulation: publicSimulation(updated),
-        scenarioReference: `KB-SIM-${scenarioId.slice(0, 6).toUpperCase()}`
-      };
+    async saveAsScenario(companyId, simId, userId, input = {}) {
+      return repository.saveScenario(companyId, simId, userId, input.initiativeId);
     }
   };
 }

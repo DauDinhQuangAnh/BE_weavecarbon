@@ -403,8 +403,8 @@ async function generateFacilityEmissionPdf(doc, companyId, database = pool) {
         ORDER BY billing_period DESC
       `, [companyId]),
       client.query(`
-        SELECT billing_period, fuel_type, quantity_liters,
-               emission_factor_kg_per_liter, scope1_co2e_kg, status
+        SELECT billing_period, fuel_type, quantity_liters, source_quantity, source_unit,
+               COALESCE(source_factor, emission_factor_kg_per_liter) AS emission_factor_kg_per_liter, scope1_co2e_kg, status
         FROM fuel_invoices WHERE company_id = $1
         ORDER BY billing_period DESC
       `, [companyId])
@@ -457,11 +457,13 @@ async function generateFacilityEmissionPdf(doc, companyId, database = pool) {
       drawTable(doc, [
         { label: 'Kỳ', key: 'billing_period', width: 80 },
         { label: 'Loại nhiên liệu', key: 'fuel_type', width: 90 },
-        { label: 'Lượng (L)', key: 'quantity_liters', format: v => fmtNum(v, 1), width: 80 },
-        { label: 'EF (kg/L)', key: 'emission_factor_kg_per_liter', format: v => fmtNum(v, 4), width: 80 },
+        { label: 'Lượng', key: 'quantity_display', width: 80 },
+        { label: 'EF (kg/đv)', key: 'emission_factor_kg_per_liter', format: v => fmtNum(v, 4), width: 80 },
         { label: 'CO₂e (kg)', key: 'scope1_co2e_kg', format: v => fmtNum(v), width: 80 },
         { label: 'Trạng thái', key: 'status', width: 70 },
-      ], fuels);
+      ], fuels.map((row) => ({
+        ...row, quantity_display: fmtNum(row.source_quantity ?? row.quantity_liters, 3) + ' ' + (row.source_unit || 'L')
+      })));
     }
 
     addDisclaimer(doc);

@@ -91,6 +91,10 @@ function createAiReportsRouter({
   router.use((req, res, next) => (req.companyId ? next()
     : sendError(res, { status: 403, code: 'NO_COMPANY', message: 'Tài khoản chưa thuộc doanh nghiệp nào đang hoạt động.' })));
 
+  // Test routers inject their own auth chain. Live mutations must use company administration rights.
+  const writeGuard = middlewares ? (_req, _res, next) => next() : require('../../shared/security').requireCompanyRoot;
+  const noDemo = (req, res, next) => req.user?.is_demo_user || req.user?.isDemoUser
+    ? sendError(res, { status: 403, code: 'DEMO_READ_ONLY', message: 'Không thể ghi dữ liệu khi dùng thử.' }) : next();
   const notFound = (res) => sendError(res, { status: 404, code: 'AI_REPORT_NOT_FOUND', message: 'Không tìm thấy báo cáo.' });
   const withId = (handler) => asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.id || ''))) return notFound(res);
@@ -125,18 +129,18 @@ function createAiReportsRouter({
     return sendSuccess(res, { data: await schedules().list(req.companyId) });
   }));
 
-  router.post('/schedules', asyncHandler(async (req, res) => {
+  router.post('/schedules', noDemo, writeGuard, asyncHandler(async (req, res) => {
     const result = await schedules().create(req.companyId, req.userId, req.body || {});
     if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
     return sendSuccess(res, { status: 201, data: result.schedule });
   }));
 
-  router.post('/schedules/run-due', asyncHandler(async (req, res) => {
+  router.post('/schedules/run-due', noDemo, writeGuard, asyncHandler(async (req, res) => {
     const result = await schedules().runDue(req.companyId, req.userId);
     return sendSuccess(res, { data: result });
   }));
 
-  router.patch('/schedules/:scheduleId', asyncHandler(async (req, res) => {
+  router.patch('/schedules/:scheduleId', noDemo, writeGuard, asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.scheduleId || ''))) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
     const result = await schedules().update(req.companyId, req.params.scheduleId, req.body || {});
     if (!result) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
@@ -144,7 +148,7 @@ function createAiReportsRouter({
     return sendSuccess(res, { data: result.schedule });
   }));
 
-  router.delete('/schedules/:scheduleId', asyncHandler(async (req, res) => {
+  router.delete('/schedules/:scheduleId', noDemo, writeGuard, asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.scheduleId || ''))) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
     const ok = await schedules().remove(req.companyId, req.params.scheduleId);
     if (!ok) return sendError(res, { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'Không tìm thấy lịch.' });
@@ -158,7 +162,7 @@ function createAiReportsRouter({
     return sendSuccess(res, { data: await alerts().list(req.companyId, { unreadOnly, limit }) });
   }));
 
-  router.post('/alerts/scan', asyncHandler(async (req, res) => {
+  router.post('/alerts/scan', noDemo, writeGuard, asyncHandler(async (req, res) => {
     return sendSuccess(res, { data: await alerts().scan(req.companyId) });
   }));
 
@@ -190,13 +194,13 @@ function createAiReportsRouter({
     return sendSuccess(res, { data: await intake().list(req.companyId) });
   }));
 
-  router.post('/workspace/intake/extract', asyncHandler(async (req, res) => {
+  router.post('/workspace/intake/extract', noDemo, writeGuard, asyncHandler(async (req, res) => {
     const result = await intake().extract(req.companyId, req.userId, req.body || {});
     if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
     return sendSuccess(res, { status: 201, data: result.draft });
   }));
 
-  router.post('/workspace/intake/:draftId/confirm-promote', asyncHandler(async (req, res) => {
+  router.post('/workspace/intake/:draftId/confirm-promote', noDemo, writeGuard, asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.draftId || ''))) return sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
     const result = await intake().confirmPromote(req.companyId, req.userId, req.params.draftId, req.body || {});
     if (!result) return sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
@@ -204,7 +208,7 @@ function createAiReportsRouter({
     return sendSuccess(res, { data: result.draft });
   }));
 
-  router.delete('/workspace/intake/:draftId', asyncHandler(async (req, res) => {
+  router.delete('/workspace/intake/:draftId', noDemo, writeGuard, asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.draftId || ''))) return sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
     const result = await intake().discard(req.companyId, req.params.draftId);
     return result ? sendSuccess(res, { data: result }) : sendError(res, { status: 404, code: 'INTAKE_NOT_FOUND', message: 'Không tìm thấy bản nháp OCR.' });
@@ -252,7 +256,7 @@ function createAiReportsRouter({
     return res.status(200).send(file.buffer);
   }));
 
-  router.post('/workspace/smart-import/validate', asyncHandler(async (req, res) => {
+  router.post('/workspace/smart-import/validate', noDemo, writeGuard, asyncHandler(async (req, res) => {
     const result = await smartImport().validate(req.companyId, req.userId, req.body || {});
     if (result.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
     return sendSuccess(res, { status: 201, data: result.job });
@@ -271,7 +275,7 @@ function createAiReportsRouter({
     return res.status(200).send(file.buffer);
   }));
 
-  router.post('/workspace/smart-import/jobs/:jobId/commit', asyncHandler(async (req, res) => {
+  router.post('/workspace/smart-import/jobs/:jobId/commit', noDemo, writeGuard, asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.jobId || ''))) return sendError(res, { status: 404, code: 'SMART_IMPORT_NOT_FOUND', message: 'Không tìm thấy phiên nhập.' });
     const result = await smartImport().commit(req.companyId, req.userId, req.params.jobId, {
       idempotencyKey: req.body?.idempotencyKey || req.headers['x-idempotency-key'] || null
@@ -282,7 +286,8 @@ function createAiReportsRouter({
   }));
 
   // ── Wave D: What-If Carbon Simulator ──
-  router.post('/workspace/simulations/what-if', asyncHandler(async (req, res) => {
+  router.post('/workspace/simulations/what-if', (req,res,next) =>
+    req.body?.save ? noDemo(req,res,() => writeGuard(req,res,next)) : next(), asyncHandler(async (req, res) => {
     const data = await whatIf().simulate(req.companyId, req.userId, req.body || {});
     return sendSuccess(res, { data });
   }));
@@ -291,9 +296,10 @@ function createAiReportsRouter({
     return sendSuccess(res, { data: await whatIf().list(req.companyId) });
   }));
 
-  router.post('/workspace/simulations/:simId/save-as-scenario', asyncHandler(async (req, res) => {
+  router.post('/workspace/simulations/:simId/save-as-scenario', noDemo, writeGuard, asyncHandler(async (req, res) => {
     if (!UUID.test(String(req.params.simId || ''))) return sendError(res, { status: 404, code: 'SIMULATION_NOT_FOUND', message: 'Không tìm thấy bản mô phỏng.' });
-    const result = await whatIf().saveAsScenario(req.companyId, req.params.simId);
+    const result = await whatIf().saveAsScenario(req.companyId, req.params.simId, req.userId, req.body || {});
+    if (result?.error) return sendError(res, { status: result.status, code: result.error, message: result.message });
     return result ? sendSuccess(res, { data: result }) : sendError(res, { status: 404, code: 'SIMULATION_NOT_FOUND', message: 'Không tìm thấy bản mô phỏng.' });
   }));
 
@@ -367,6 +373,15 @@ function createAiReportsRouter({
   }));
 
   return router;
+}
+
+// Only the API process owns the timer. Importing the router for tests or OpenAPI is side-effect free.
+if (require.main?.filename === require('node:path').resolve(__dirname, '../../../server.js')
+    && process.env.REPORT_MAINTENANCE_ENABLED !== 'false') {
+  setImmediate(() => {
+    require.main.exports.startupReady.then(() => require('./scheduler').startMaintenance())
+      .catch((err) => require('../../shared/logger').error({ err }, 'Cannot start report maintenance'));
+  });
 }
 
 module.exports = { createAiReportsRouter };

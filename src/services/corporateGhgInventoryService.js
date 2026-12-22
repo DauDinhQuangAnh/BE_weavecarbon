@@ -37,6 +37,7 @@ class CorporateGhgInventoryService {
            AND billing_period >= $2 AND billing_period <= $3 ORDER BY billing_period, id`, [companyId, startMonth, endMonth]),
       this.database.query(
         `SELECT id, billing_period, fuel_type, quantity_liters, emission_factor_kg_per_liter,
+                facility_name, source_quantity, source_unit, source_factor,
                 scope1_co2e_kg, status, evidence_document_id
          FROM fuel_invoices WHERE company_id=$1 AND billing_period ~ '^\\d{4}-\\d{2}$'
            AND billing_period >= $2 AND billing_period <= $3 ORDER BY billing_period, id`, [companyId, startMonth, endMonth])
@@ -52,10 +53,11 @@ class CorporateGhgInventoryService {
       evidenceDocumentIds: row.evidence_document_id ? [row.evidence_document_id] : [] }));
     const fuelRows = fuels.rows.map((row) => {
       const metadata = normalized.fuelFactorMetadata.find((item) => item.fuelType === row.fuel_type) || {};
-      return { sourceType: 'fuel_invoice', sourceReference: row.id, facilityReference: normalized.defaultFuelFacilityReference,
+      return { sourceType: 'fuel_invoice', sourceReference: row.id, facilityReference: facilitiesByName.get(text(row.facility_name).toLowerCase()) || normalized.defaultFuelFacilityReference,
         scope: 'scope1', category: 'stationary_combustion', gas: 'CO2e', accountingMethod: 'location_based',
-        activityValue: Number(row.quantity_liters), activityUnit: 'L', emissionFactor: Number(row.emission_factor_kg_per_liter),
-        factorUnit: 'kg CO2e/L', factorSource: metadata.source || '', factorVersion: metadata.version || '', gwpBasis: metadata.gwpBasis || '',
+        activityValue: Number(row.source_quantity ?? row.quantity_liters), activityUnit: row.source_unit || 'L',
+        emissionFactor: Number(row.source_factor ?? row.emission_factor_kg_per_liter),
+        factorUnit: 'kg CO2e/' + (row.source_unit || 'L'), factorSource: metadata.source || '', factorVersion: metadata.version || '', gwpBasis: metadata.gwpBasis || '',
         calculatedCo2eKg: Number(row.scope1_co2e_kg), reportedCo2eKg: Number(row.scope1_co2e_kg), recordStatus: row.status,
         fuelType: row.fuel_type, billingPeriod: row.billing_period, evidenceDocumentId: row.evidence_document_id,
         evidenceDocumentIds: row.evidence_document_id ? [row.evidence_document_id] : [] };

@@ -23,7 +23,7 @@ function computeNextRunAt(frequency, dayOfMonth, fromDate = new Date()) {
   const { year, month } = toVnParts(fromDate);
   if (frequency === 'quarterly') {
     const qStartMonths = [1, 4, 7, 10];
-    let targetMonth = qStartMonths.find((m) => m > month);
+    let targetMonth = qStartMonths.find((m) => fromVnDate(year, m, day) > fromDate);
     let targetYear = year;
     if (!targetMonth) {
       targetMonth = 1;
@@ -74,7 +74,7 @@ function createPgScheduleRepository(db) {
       return r.rows[0];
     },
     async update(id, companyId, patch) {
-      const allowed = ['locale', 'params', 'use_sample', 'frequency', 'day_of_month', 'recipients', 'enabled', 'next_run_at', 'last_run_at', 'last_report_id'];
+      const allowed = ['locale', 'params', 'use_sample', 'frequency', 'day_of_month', 'recipients', 'enabled', 'next_run_at', 'last_run_at', 'last_report_id', 'last_error'];
       const keys = Object.keys(patch).filter((k) => allowed.includes(k));
       if (!keys.length) return null;
       const jsonCols = new Set(['params', 'recipients']);
@@ -150,6 +150,7 @@ function publicSchedule(r) {
     nextRunAt: r.next_run_at,
     lastRunAt: r.last_run_at || null,
     lastReportId: r.last_report_id || null,
+    lastError: r.last_error || null,
     createdAt: r.created_at
   };
 }
@@ -162,6 +163,9 @@ function createScheduleService({ repository, reportService, now = () => new Date
     async create(companyId, userId, input = {}) {
       const code = String(input.code || '').toUpperCase();
       if (!getDefinition(code)) return { error: 'AI_REPORT_UNKNOWN', status: 400, message: 'Loại báo cáo không tồn tại.' };
+      if (code === 'BC-08' && !/^\d{4,10}$/.test(String(input.params?.cnCode || '').replace(/[\s.]/g, ''))) {
+        return { error: 'AI_REPORT_INVALID_PARAMS', status: 400, message: 'Báo cáo CBAM cần mã CN từ 4 đến 10 chữ số.' };
+      }
       const locale = normalizeLocale(input.locale || 'vi');
       if (!locale) return { error: 'AI_REPORT_INVALID_LOCALE', status: 400, message: 'Ngôn ngữ chỉ hỗ trợ vi hoặc en.' };
       const frequency = ['monthly', 'quarterly'].includes(input.frequency) ? input.frequency : 'monthly';
@@ -199,7 +203,9 @@ function createScheduleService({ repository, reportService, now = () => new Date
         patch.recipients = input.recipients.map((e) => String(e || '').trim()).filter((e) => e.includes('@')).slice(0, 20);
       }
       if (patch.frequency || patch.day_of_month) {
-        patch.next_run_at = computeNextRunAt(patch.frequency || 'monthly', patch.day_of_month || 5, now());
+        const existing = (await repository.list(companyId)).find((row) => row.id === scheduleId);
+        if (!existing) return null;
+        patch.next_run_at = computeNextRunAt(patch.frequency || existing.frequency, patch.day_of_month || existing.day_of_month, now());
       }
       const updated = await repository.update(scheduleId, companyId, patch);
       return updated ? { schedule: publicSchedule(updated) } : null;
@@ -211,33 +217,45 @@ function createScheduleService({ repository, reportService, now = () => new Date
       const current = now();
       const due = await repository.listDue(companyId, current.toISOString());
       const triggered = [];
+      const failures = [];
       for (const s of due) {
-        const autoPeriod = computeSchedulePeriod(s.frequency, current);
+        const autoPeriod = computeSchedulePeriod(s.frequency, new Date(s.next_run_at));
         const def = getDefinition(s.definition_code);
         const params = { ...(s.params || {}) };
-        if (def?.params?.some((p) => p.key === 'period') && !params.period) params.period = autoPeriod;
-        if (def?.params?.some((p) => p.key === 'reportingYear') && !params.reportingYear) params.reportingYear = toVnParts(current).year;
+        if (def?.params?.some((p) => p.key === 'period') && !params.period) {
+          const quarterlyOnly = ['BC-08', 'BC-11'].includes(s.definition_code);
+          params.period = quarterlyOnly && s.frequency === 'monthly' ? autoPeriod.slice(0, 4) : autoPeriod;
+        }
+        if (def?.params?.some((p) => p.key === 'reportingYear') && !params.reportingYear) params.reportingYear = Number(autoPeriod.slice(0,4));
         const created = await reportService.createReport(companyId, userId || s.created_by, {
           code: s.definition_code,
           params,
           useSample: Boolean(s.use_sample),
           locale: s.locale || 'vi'
         });
-        const nextRunAt = computeNextRunAt(s.frequency, s.day_of_month, new Date(current.getTime() + 86400 * 1000));
+        const nextRunAt = computeNextRunAt(s.frequency, s.day_of_month, current);
+        if (created.blocked || !created.report?.id) {
+          const reason = created.message || created.code || 'Không thể tạo báo cáo.';
+          failures.push({ scheduleId: s.id, reason });
+          const retry = created.code === 'AI_REPORT_TOO_MANY_RUNNING';
+          await repository.update(s.id, companyId, { last_error: reason,
+            next_run_at: retry ? new Date(current.getTime() + 300000).toISOString() : nextRunAt });
+          continue;
+        }
         await repository.update(s.id, companyId, {
-          last_run_at: current.toISOString(),
+          last_run_at: current.toISOString(), last_error: null,
           last_report_id: created.report?.id || s.last_report_id,
           next_run_at: nextRunAt
         });
         triggered.push({
           scheduleId: s.id,
           code: s.definition_code,
-          period: autoPeriod,
+          period: params.period || String(params.reportingYear || autoPeriod),
           reportId: created.report?.id || null,
           blocked: created.blocked ? created.code : null
         });
       }
-      return { checked: due.length, triggered };
+      return { checked: due.length, triggered, failures };
     }
   };
 }

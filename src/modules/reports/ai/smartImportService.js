@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const ExcelJS = require('exceljs');
 const { parseVnNumber, parseVnBillingMonth } = require('./intakeService');
 
+const { fuelSpec } = require('./workspaceWrites');
 const MAX_ROWS = 2000;
 
 const DOMAIN_SCHEMAS = {
@@ -61,11 +62,13 @@ const DOMAIN_SCHEMAS = {
     columns: [
       { key: 'shipment_code', header: 'Mã lô hàng', required: true, type: 'text' },
       { key: 'departure_date', header: 'Ngày xuất hàng (YYYY-MM-DD hoặc DD/MM/YYYY)', required: true, type: 'month' },
+      { key: 'origin_country', header: 'Nước đi', required: true, type: 'text' },
+      { key: 'destination_country', header: 'Nước đến', required: true, type: 'text' },
       { key: 'transport_mode', header: 'Phương thức (sea/road/air/rail)', required: true, type: 'text' },
       { key: 'distance_km', header: 'Quãng đường (km)', required: true, type: 'positive_number' },
       { key: 'weight_kg', header: 'Khối lượng (kg)', required: true, type: 'positive_number' }
     ],
-    sampleRow: ['SHP-2026-088', '15/11/2026', 'sea', 16800, 12400]
+    sampleRow: ['SHP-2026-088', '15/11/2026', 'VN', 'DE', 'sea', 16800, 12400]
   }
 };
 
@@ -149,6 +152,22 @@ function validateRows(domain, rawRows) {
         normalized[col.key] = String(val).trim();
       }
     }
+    if (domain === 'fuel_invoices' && !fuelSpec(normalized.fuel_type, normalized.unit)) {
+      errors.push('Loại nhiên liệu và đơn vị không tương thích');
+    }
+    if (domain === 'shipments' && !['sea','road','air','rail'].includes(normalized.transport_mode)) {
+      errors.push('Phương thức vận chuyển không hợp lệ');
+    }
+    for (const field of ['departure', 'activity']) {
+      const key = field + '_date';
+      if (!normalized[key]) continue;
+      const date = String(raw[key]).trim();
+      const vn = date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      const iso = vn ? [vn[3], vn[2].padStart(2,'0'), vn[1].padStart(2,'0')].join('-') : date;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !Number.isFinite(Date.parse(iso)) ||
+          new Date(iso).toISOString().slice(0,10) !== iso) errors.push('Ngày không hợp lệ: ' + date);
+      else normalized[field + '_day'] = iso;
+    }
     const dedupeSig = JSON.stringify(normalized);
     if (!errors.length && seenKeys.has(dedupeSig)) {
       errors.push('Dòng bị trùng lặp trong cùng file tải lên');
@@ -164,7 +183,7 @@ function validateRows(domain, rawRows) {
   return { validRows, rowErrors };
 }
 
-function createPgSmartImportRepository(db) {
+function createPgSmartImportRepository(db, locked = false) {
   return {
     async insert(row) {
       const r = await db.query(`
@@ -179,19 +198,19 @@ function createPgSmartImportRepository(db) {
       return r.rows[0];
     },
     async findById(id, companyId) {
-      const r = await db.query('SELECT * FROM smart_import_jobs WHERE id = $1 AND company_id = $2', [id, companyId]);
+      const r = await db.query('SELECT * FROM smart_import_jobs WHERE id = $1 AND company_id = $2' + (locked ? ' FOR UPDATE' : ''), [id, companyId]);
       return r.rows[0] || null;
     },
     async findByIdempotency(companyId, idempotencyKey) {
       const r = await db.query('SELECT * FROM smart_import_jobs WHERE company_id = $1 AND idempotency_key = $2 LIMIT 1', [companyId, idempotencyKey]);
       return r.rows[0] || null;
     },
-    async markCommitted(id, companyId, { idempotencyKey, committedCount }) {
+    async markCommitted(id, companyId, { idempotencyKey, committedCount, writtenIds }) {
       const r = await db.query(`
         UPDATE smart_import_jobs
-        SET status = 'committed', idempotency_key = $3, committed_count = $4, committed_at = now()
+        SET status = 'committed', idempotency_key = $3, committed_count = $4, written_ids = $5, committed_at = now()
         WHERE id = $1 AND company_id = $2 AND status = 'validated'
-        RETURNING *`, [id, companyId, idempotencyKey || null, committedCount]);
+        RETURNING *`, [id, companyId, idempotencyKey || null, committedCount, writtenIds]);
       return r.rows[0] || null;
     },
     async list(companyId, limit = 30) {
@@ -250,6 +269,7 @@ function publicJob(j, includeDetails = false) {
     validRows: Number(j.valid_rows),
     errorRows: Number(j.error_rows),
     committedCount: Number(j.committed_count || 0),
+    writtenIds: j.written_ids || [],
     committedAt: j.committed_at || null,
     createdAt: j.created_at,
     ...(includeDetails ? { previewRows: (j.parsed_rows || []).slice(0, 20), rowErrors: (j.row_errors || []).slice(0, 100) } : {})
@@ -279,13 +299,18 @@ function createSmartImportService({ repository, commitHandler = null }) {
       const filename = String(input.filename || `${domain}.xlsx`).trim().slice(0, 200);
       let rows = input.rows;
       if (!rows && input.csvText) {
-        const lines = String(input.csvText).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        if (lines.length >= 2) {
-          const headers = lines[0].split(',').map((h) => h.trim());
-          rows = lines.slice(1).map((line) => {
-            const cells = line.split(',').map((c) => c.trim());
-            return Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? '']));
+        const { Readable } = require('node:stream');
+        try {
+          const sheet = await new ExcelJS.Workbook().csv.read(Readable.from([String(input.csvText)]), {
+            map: (value) => value, parserOptions: { ignoreEmpty: true, trim: true }
           });
+          const [headers, ...records] = sheet.getSheetValues().slice(1).map((r) => r.slice(1));
+          if (!headers || new Set(headers).size !== headers.length || records.some((r) => r.length > headers.length)) {
+            throw new Error('CSV columns');
+          }
+          rows = records.map((cells) => Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? ''])));
+        } catch {
+          return { error: 'SMART_IMPORT_CSV', status: 422, message: 'Kiểm tra tiêu đề, dấu phẩy và dấu ngoặc kép trong CSV.' };
         }
       }
       const checked = validateRows(domain, rows);
@@ -318,19 +343,26 @@ function createSmartImportService({ repository, commitHandler = null }) {
     async commit(companyId, userId, jobId, { idempotencyKey = null } = {}) {
       if (idempotencyKey) {
         const existing = await repository.findByIdempotency(companyId, idempotencyKey);
-        if (existing) return { job: publicJob(existing, false), idempotentReplay: true };
+        if (existing && existing.id !== jobId) {
+          return { error: 'KEY_REUSED', status: 409, message: 'Mã giao dịch thuộc phiên nhập khác.' };
+        }
       }
       const job = await repository.findById(jobId, companyId);
       if (!job) return null;
+      if (job.status === 'committed' && job.written_ids === null) {
+        return { error: 'UNVERIFIED_IMPORT', status: 409, message: 'Phiên cũ chưa có đối soát. Kiểm tra dữ liệu đích trước khi nhập lại.' };
+      }
       if (job.status === 'committed') return { job: publicJob(job, false), idempotentReplay: true };
       const rows = Array.isArray(job.parsed_rows) ? job.parsed_rows : [];
       if (!rows.length) {
         return { error: 'SMART_IMPORT_NO_VALID_ROWS', status: 422, message: 'Không có dòng hợp lệ nào để ghi vào hệ thống.' };
       }
-      const committedCount = commitHandler
-        ? await commitHandler({ companyId, userId, domain: job.domain, rows })
-        : rows.length;
-      const updated = await repository.markCommitted(jobId, companyId, { idempotencyKey, committedCount });
+      if (!commitHandler) throw new Error('Import writer unavailable');
+      const receipt = await commitHandler({ companyId, userId, domain: job.domain, rows, jobId });
+      const writtenIds = Array.isArray(receipt) ? receipt : undefined;
+      const committedCount = writtenIds ? writtenIds.length : receipt;
+      if (committedCount !== rows.length) throw new Error('Incomplete import');
+      const updated = await repository.markCommitted(jobId, companyId, { idempotencyKey, committedCount, writtenIds });
       return { job: publicJob(updated, false), idempotentReplay: false };
     },
 

@@ -177,7 +177,7 @@ function createCarbonRepository({ database = pool } = {}) {
 
     async listFuelInvoices({ companyId, limit, offset }) {
       const { rows } = await database.query(
-        `SELECT id, billing_period, fuel_type, quantity_liters,
+        `SELECT id, billing_period, fuel_type, quantity_liters, source_quantity, source_unit, source_factor, source_fuel,
                 emission_factor_kg_per_liter, scope1_co2e_kg,
                 status, evidence_document_id, created_at, updated_at
          FROM fuel_invoices
@@ -228,7 +228,8 @@ function createCarbonRepository({ database = pool } = {}) {
            status = COALESCE($8, status),
            updated_at = now()
          WHERE id = $1 AND company_id = $2
-         RETURNING id, billing_period, fuel_type, quantity_liters,
+           AND (source_unit IS NULL OR ($4 IS NULL AND $5 IS NULL AND $6 IS NULL AND $7 IS NULL))
+         RETURNING id, billing_period, fuel_type, quantity_liters, source_quantity, source_unit, source_factor,
                    emission_factor_kg_per_liter, scope1_co2e_kg, status, updated_at`,
         [
           id,

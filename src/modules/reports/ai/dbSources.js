@@ -91,7 +91,7 @@ function unitOf(canonicalUnit) {
 async function loadApprovedActivities(db, companyId) {
   const result = await db.query(`
     SELECT activity.id, activity.activity_reference, activity.activity_type, activity.period_start, activity.period_end,
-           to_char(activity.period_start, 'YYYY-MM') AS period_month,
+           to_char(activity.period_start AT TIME ZONE facility.timezone, 'YYYY-MM') AS period_month,
            activity.quantity, activity.canonical_unit, activity.raw_payload,
            facility.facility_reference, facility.name AS facility_name,
            COALESCE((SELECT array_agg(link.evidence_document_id::text ORDER BY link.evidence_document_id)
@@ -145,7 +145,8 @@ async function loadBc01(db, companyId) {
       LEFT JOIN evidence_documents ev ON ev.id = inv.evidence_document_id AND ev.company_id = inv.company_id
       WHERE inv.company_id = $1 ORDER BY inv.billing_period DESC LIMIT ${MAX_ROWS}`, [companyId]),
     db.query(`
-      SELECT inv.id, inv.billing_period, inv.fuel_type, inv.quantity_liters, inv.emission_factor_kg_per_liter, inv.scope1_co2e_kg,
+      SELECT inv.id, inv.billing_period, inv.fuel_type, COALESCE(inv.source_quantity,inv.quantity_liters) AS quantity_liters,
+             inv.source_unit AS unit, COALESCE(inv.source_factor,inv.emission_factor_kg_per_liter) AS emission_factor_kg_per_liter, inv.scope1_co2e_kg,
              inv.status, inv.evidence_document_id, ev.status AS evidence_status
       FROM fuel_invoices inv
       LEFT JOIN evidence_documents ev ON ev.id = inv.evidence_document_id AND ev.company_id = inv.company_id

@@ -148,7 +148,7 @@ describe('BC-01 approved Scope 1/2 activities (sync with GHG inventory)', () => 
     // "2026-11-01 00:00 +07" arrives from node-postgres as 2026-10-31T17:00Z; SQL to_char gives the stored calendar month.
     const { source, db } = await load([activity({ period_start: new Date('2026-10-31T17:00:00.000Z'), period_month: '2026-11' })]);
     expect(source.fuel.find((r) => r.fuel_type === 'lpg').billing_period).toBe('2026-11');
-    expect(db.calls.find((c) => /industrial_activity_records/.test(c.sql)).sql).toMatch(/to_char\(activity\.period_start, 'YYYY-MM'\) AS period_month/);
+    expect(db.calls.find((c) => /industrial_activity_records/.test(c.sql)).sql).toMatch(/to_char\(activity\.period_start AT TIME ZONE facility\.timezone, 'YYYY-MM'\) AS period_month/);
   });
 
   test('PP-8 describes invoices plus approved Scope 1–2 activities', async () => {

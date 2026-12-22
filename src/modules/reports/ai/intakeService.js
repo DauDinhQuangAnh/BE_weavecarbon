@@ -137,7 +137,8 @@ function normalizeVietnameseDocument(documentType, rawText = '', hints = {}) {
   // packing_list
   const weightMatch = text.match(/(?:net\s*weight|gross\s*weight|trọng\s*lượng|khối\s*lượng)\s*[:-]?\s*(\d[\d.,]*)\s*(kg|tons?|tấn)/i);
   const cartonsMatch = text.match(/(?:cartons?|packages?|số\s*kiện)\s*[:-]?\s*(\d[\d.,]*)/i);
-  const weightKg = weightMatch ? parseVnNumber(weightMatch[1]) : null;
+  const weight = weightMatch ? parseVnNumber(weightMatch[1]) : null;
+  const weightKg = weight !== null && weightMatch[2].toLowerCase() !== 'kg' ? weight * 1000 : weight;
   const cartons = cartonsMatch ? parseVnNumber(cartonsMatch[1]) : null;
   if (weightKg === null) warnings.push('Chưa nhận diện được trọng lượng lô hàng (kg).');
   return {
@@ -152,7 +153,7 @@ function normalizeVietnameseDocument(documentType, rawText = '', hints = {}) {
   };
 }
 
-function createPgIntakeRepository(db) {
+function createPgIntakeRepository(db, locked = false) {
   return {
     async findBySha(companyId, fileSha256) {
       const r = await db.query(
@@ -179,7 +180,7 @@ function createPgIntakeRepository(db) {
       return r.rows;
     },
     async findById(id, companyId) {
-      const r = await db.query('SELECT * FROM ocr_intake_drafts WHERE id = $1 AND company_id = $2', [id, companyId]);
+      const r = await db.query('SELECT * FROM ocr_intake_drafts WHERE id = $1 AND company_id = $2' + (locked ? ' FOR UPDATE' : ''), [id, companyId]);
       return r.rows[0] || null;
     },
     async markPromoted(id, companyId, { reviewedByName, fields, targetTable, promotedRecordId }) {
@@ -302,7 +303,10 @@ function createIntakeService({ repository, promoteHandler = null }) {
       if (dup) {
         return { error: 'INTAKE_DUPLICATE_FILE', status: 409, message: 'Chứng từ này đã được tải lên trước đó (trùng SHA-256).' };
       }
-      const ocrText = input.rawText || (detectedMime === 'text/plain' ? buffer.toString('utf8') : filename);
+      if (!String(input.rawText || '').trim() && detectedMime !== 'text/plain') {
+        return { error: 'INTAKE_TEXT_REQUIRED', status: 422, message: 'Hãy cung cấp văn bản OCR đã trích xuất từ chứng từ.' };
+      }
+      const ocrText = input.rawText || buffer.toString('utf8');
       const normalized = normalizeVietnameseDocument(documentType, ocrText, input.hints || {});
       const saved = await repository.insert({
         company_id: companyId,
@@ -344,9 +348,9 @@ function createIntakeService({ repository, promoteHandler = null }) {
         : draft.document_type === 'fuel_invoice'
           ? 'fuel_invoices'
           : 'export_documents';
-      const promotedRecordId = promoteHandler
-        ? await promoteHandler({ companyId, userId, draft, fields: mergedFields, targetTable, reviewerName })
-        : crypto.randomUUID();
+      if (!promoteHandler) throw new Error('OCR writer unavailable');
+      const promotedRecordId = await promoteHandler({ companyId, userId, draft, fields: mergedFields, targetTable, reviewerName });
+      if (!promotedRecordId) throw new Error('Missing OCR destination record');
       const updated = await repository.markPromoted(draftId, companyId, {
         reviewedByName: reviewerName,
         fields: mergedFields,

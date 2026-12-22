@@ -228,6 +228,12 @@ jobs:
       - name: Run migrations
         run: npm run migrate
 
+      - name: Exercise workspace writes and scheduled reports on PostgreSQL
+        env:
+          NODE_ENV: test
+          WC_DISPOSABLE_DB: "yes"
+        run: node scripts/test-workspace-writes.js
+
       - name: Verify immutable calculation snapshot migration
         run: npm run test:migration-snapshots
 
