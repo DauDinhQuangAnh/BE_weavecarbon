@@ -1,6 +1,6 @@
 # WeaveCarbon Industrial Platform Master Tracker
 
-Baseline date: 2026-09-18
+Baseline date: 2026-09-18 (UX & Product Scope consolidated: 2026-12-22 — see `docs/product/01_PRODUCT_SCOPE_AND_MODES.md` and `docs/product/03_FEATURE_MATURITY_MATRIX.md` in the `weavecarbon` frontend repository)
 
 Vision source: `WeaveCarbon Mới cập nhật 12.09.docx`
 

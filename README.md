@@ -72,6 +72,10 @@ payload.
 
 ## Working documentation
 
+- Master product specs (in the `weavecarbon` frontend repository under `docs/product/`):
+  - `docs/product/01_PRODUCT_SCOPE_AND_MODES.md` — Canonical product scope, dual Workspace Modes (`product_export`, `industrial_mrv`, `hybrid`), and 3-tier feature flags.
+  - `docs/product/02_FUNCTIONAL_SPEC_CATALOG.md` — End-to-end functional specification for every module.
+  - `docs/product/03_FEATURE_MATURITY_MATRIX.md` — Unified Production / Internal / Pilot / Blocked maturity matrix (V1 + R01–R20 + G2 + Wave 1–4).
 - `docs/INDUSTRIAL_PLATFORM_MASTER_TRACKER.md` — G2 capability status and
   remaining real-world acceptance boundaries.
 - `docs/EXPORT_REPORT_MASTER_TRACKER.md` — detailed R01–R20 report matrix,
